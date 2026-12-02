@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "exoskill": {
+      "command": "exoskill",
+      "args": ["mcp"]
+    }
+  }
+}

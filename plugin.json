@@ -1,0 +1,7 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "agent-abilities",
+  "version": "0.1.0",
+  "description": "Run Exo abilities and verify results from skills and plugins.",
+  "license": "Apache-2.0"
+}

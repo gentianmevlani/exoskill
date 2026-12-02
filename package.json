@@ -1,0 +1,86 @@
+{
+  "name": "exoskill",
+  "version": "0.1.1",
+  "description": "Find agent tools, preview code abilities, and verify their behavior in your project.",
+  "directories": {
+    "test": "test"
+  },
+  "scripts": {
+    "test": "node scripts/test.mjs",
+    "bundle": "npx esbuild@0.24.0 src/cli.js --bundle --platform=node --format=esm --outfile=dist/reflex.mjs --external:@ast-grep/napi",
+    "demo": "node demo/undo-delete/run.mjs",
+    "demo:wire": "node demo/undo-delete/wire-live.mjs",
+    "demo:harness": "node demo/harness/run.mjs",
+    "demo:video": "node demo/video/run.mjs"
+  },
+  "license": "Apache-2.0",
+  "type": "module",
+  "dependencies": {
+    "@ast-grep/napi": "0.33.0",
+    "fast-xml-parser": "^5.12.1",
+    "playwright-core": "1.65.1",
+    "smol-toml": "^1.9.1",
+    "yaml": "^2.6.1"
+  },
+  "bin": {
+    "exoskill": "src/abilities/cli.js",
+    "exo-skeleton": "src/abilities/cli.js",
+    "agent-abilities": "src/abilities/cli.js",
+    "abilities": "src/abilities/cli.js",
+    "reflex": "src/cli.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "files": [
+    "src/",
+    "catalog/",
+    "checks/",
+    "skills/",
+    "hooks/",
+    "harnesses/",
+    "dist/",
+    ".claude-plugin/",
+    ".codex-plugin/",
+    "mcp/",
+    "plugin.json",
+    "mcp.json",
+    "action.yml",
+    "SPEC.md",
+    "ABILITIES.md",
+    "README.md",
+    "SECURITY.md",
+    "docs/cli.md",
+    "bench/AUDIT.md",
+    "bench/video-capability/PROTOCOL.md",
+    "bench/isl-experiment/invoice-ability.isl",
+    "bench/COMPONENT-AUDIT.md",
+    "bench/isl-experiment/PROTOCOL.md",
+    "bench/isl-experiment/README.md",
+    "bench/paired-discovery/PROTOCOL.md",
+    "bench/paired-discovery/README.md",
+    "bench/recipe-authoring/README.md",
+    "bench/source-analysis/README.md",
+    "LICENSE"
+  ],
+  "publishConfig": {
+    "registry": "https://registry.npmjs.org/",
+    "access": "public"
+  },
+  "keywords": [
+    "claude-code",
+    "codex",
+    "mcp",
+    "agent-skills",
+    "ai-agents",
+    "verification"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Ship-gate/exoskill.git"
+  },
+  "homepage": "https://github.com/Ship-gate/exoskill#readme",
+  "bugs": {
+    "url": "https://github.com/Ship-gate/exoskill/issues"
+  }
+}

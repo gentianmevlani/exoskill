@@ -1,0 +1,40 @@
+skill: "ability:cursor-pagination@{{table}}"
+checks:
+  - id: no-offset-select
+    invariant: no-offset
+    language: tsx
+    files: ["**/*.{js,mjs,ts,tsx,jsx}"]
+    severity: error
+    message: "OFFSET paging on {{table}} repeats or skips rows when the table changes between fetches. Use paginate() from {{component}}."
+    rule:
+      pattern: $Q.offset($$$)
+      has:
+        stopBy: end
+        pattern: $DB.select($$$).from({{table}})
+    examples:
+      bad: |
+        const rows = await db.select().from({{table}}).orderBy({{table}}.id).limit(size).offset(page * size);
+      good: |
+        const rows = await db.select().from({{table}}).where(gt({{table}}.id, afterId)).orderBy({{table}}.id).limit(size);
+  - id: no-offset-query
+    invariant: no-offset
+    language: tsx
+    files: ["**/*.{js,mjs,ts,tsx,jsx}"]
+    severity: error
+    message: "OFFSET paging on {{table}} repeats or skips rows when the table changes between fetches. Use paginate() from {{component}}."
+    rule:
+      any:
+        - pattern: $DB.query.{{table}}.findMany($$$)
+        - pattern: $DB.query.{{table}}.findFirst($$$)
+      has:
+        stopBy: end
+        any:
+          - kind: pair
+            has: { field: key, regex: "^offset$" }
+          - kind: shorthand_property_identifier
+            regex: "^offset$"
+    examples:
+      bad: |
+        const rows = await db.query.{{table}}.findMany({ limit: size, offset: page * size });
+      good: |
+        const rows = await db.query.{{table}}.findMany({ limit: size });

@@ -1,0 +1,20 @@
+// The client is generated into the repo (not node_modules) so each commit carries the client
+// that matches its schema; the before-install proof runs the old tree with the old client.
+generator client {
+  provider = "prisma-client-js"
+  output   = "../generated/client"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = "file:./dev.db"
+}
+
+model Record {
+  id      Int    @id @default(autoincrement())
+  title   String
+  ownerId   String    @map("owner_id")
+  deletedAt DateTime? @map("deleted_at")
+
+  @@map("records")
+}

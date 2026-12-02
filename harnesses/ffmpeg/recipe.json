@@ -1,0 +1,25 @@
+{
+  "schema": "abilities.cli-recipe/v1",
+  "id": "ffmpeg-video",
+  "repository": "https://github.com/FFmpeg/FFmpeg",
+  "ref": "n9.1",
+  "commit": "74e4393595cf2b5857f0da925c4e0dd74ea306e5",
+  "archiveSha256": "d707410dedca828562a5bbc5ca3296bf75eea10124168ab4fe04d4edddadd29f",
+  "archivePrefix": "FFmpeg-FFmpeg-74e4393/",
+  "platform": "linux/arm64",
+  "baseImage": "node@sha256:de170b39439eb0e5a3444ad7d60b015614a381e10fecae2e30ec9e735122f38d",
+  "buildDependencies": ["build-essential", "pkg-config", "zlib1g-dev"],
+  "configure": [
+    "--fatal-warnings", "--disable-autodetect", "--disable-doc", "--disable-debug", "--disable-network",
+    "--disable-x86asm", "--disable-everything", "--disable-ffplay", "--enable-zlib",
+    "--enable-ffmpeg", "--enable-ffprobe",
+    "--enable-protocol=file,pipe",
+    "--enable-demuxer=mov,image2,image_png_pipe",
+    "--enable-muxer=mp4,image2,rawvideo,framehash,null",
+    "--enable-decoder=mpeg4,h264,png,wrapped_avframe", "--enable-encoder=mpeg4,png,rawvideo",
+    "--enable-parser=mpeg4video,h264,png", "--enable-indev=lavfi",
+    "--enable-filter=color,testsrc2,scale,fps,format,transpose,hflip,vflip,crop,setpts,buffer,buffersink"
+  ],
+  "inspect": ["README.md", "INSTALL.md", "LICENSE.md", "COPYING.LGPLv2.1", "configure", "fftools/ffmpeg_opt.c", "fftools/ffprobe.c"],
+  "limits": { "inputBytes": 134217728, "outputBytes": 134217728, "seconds": 60, "width": 1920, "height": 1920 }
+}

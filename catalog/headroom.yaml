@@ -1,0 +1,13 @@
+ability: headroom
+kind: agent
+summary: Context compression layer between the agent and the model; compresses tool output and large context.
+tags: [tokens, cost, context]
+source: https://github.com/chopratejas/headroom
+detect:
+  any: [{ command: headroom }]
+install:
+  any:
+    - uv tool install "headroom-ai[all]"
+  claude:
+    - headroom mcp install
+notes: Python tool. For a full proxy run "headroom wrap claude" instead of the MCP install. Codex setup is in the repo README.

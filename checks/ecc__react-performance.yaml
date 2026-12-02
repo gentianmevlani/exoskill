@@ -1,0 +1,33 @@
+skill: ecc:react-performance
+checks:
+  - id: async-sequential-await
+    language: tsx
+    severity: warn
+    message: Two awaits in a row that may be independent run one after another. If neither needs the other's result, start both and use Promise.all.
+    rule:
+      kind: lexical_declaration
+      has: { kind: await_expression, stopBy: end }
+      precedes: { kind: lexical_declaration, has: { kind: await_expression, stopBy: end } }
+    examples:
+      bad: |
+        async function Page() {
+          const user = await getUser();
+          const posts = await getPosts();
+          return { user, posts };
+        }
+      good: |
+        async function Page() {
+          const [user, posts] = await Promise.all([getUser(), getPosts()]);
+          return { user, posts };
+        }
+  - id: barrel-import-lodash
+    language: tsx
+    severity: warn
+    message: Importing the whole lodash package pulls it all into the bundle. Import the single function (lodash/debounce) instead.
+    rule:
+      pattern: import $X from 'lodash'
+    examples:
+      bad: |
+        import _ from 'lodash';
+      good: |
+        import debounce from 'lodash/debounce';

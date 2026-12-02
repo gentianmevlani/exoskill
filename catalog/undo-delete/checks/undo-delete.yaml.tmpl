@@ -1,0 +1,51 @@
+skill: "ability:undo-delete@{{table}}"
+checks:
+  - id: reads-filter-deleted-select
+    invariant: reads-filter-deleted
+    language: tsx
+    files: ["**/*.{js,mjs,ts,tsx,jsx}"]
+    severity: error
+    message: "This select on {{table}} can return deleted rows. Add isNull({{table}}.{{column}}) to its where()."
+    rule:
+      pattern: $DB.select($$$).from({{table}})
+      not:
+        inside:
+          stopBy: end
+          all:
+            - pattern: $Q.where($$$)
+            - has: { stopBy: end, pattern: "isNull({{table}}.{{column}})" }
+    examples:
+      bad: |
+        const rows = await db.select().from({{table}}).where(eq({{table}}.id, id));
+      good: |
+        const rows = await db.select().from({{table}}).where(and(eq({{table}}.id, id), isNull({{table}}.{{column}})));
+  - id: reads-filter-deleted-query
+    invariant: reads-filter-deleted
+    language: tsx
+    files: ["**/*.{js,mjs,ts,tsx,jsx}"]
+    severity: error
+    message: "This relational query on {{table}} can return deleted rows. Filter with isNull on {{column}}."
+    rule:
+      any:
+        - pattern: $DB.query.{{table}}.findMany($$$)
+        - pattern: $DB.query.{{table}}.findFirst($$$)
+      not:
+        has: { stopBy: end, pattern: isNull($$$) }
+    examples:
+      bad: |
+        const rows = await db.query.{{table}}.findMany();
+      good: |
+        const rows = await db.query.{{table}}.findMany({ where: (t, { isNull }) => isNull(t.{{column}}) });
+  - id: no-hard-delete
+    invariant: no-hard-delete
+    language: tsx
+    files: ["**/*.{js,mjs,ts,tsx,jsx}"]
+    severity: error
+    message: "Hard delete on {{table}} breaks undo. Set {{column}} with db.update() instead."
+    rule:
+      pattern: $DB.delete({{table}})
+    examples:
+      bad: |
+        await db.delete({{table}}).where(eq({{table}}.id, id));
+      good: |
+        await db.update({{table}}).set({ {{column}}: new Date() }).where(eq({{table}}.id, id));

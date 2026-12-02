@@ -1,0 +1,12 @@
+[
+  { "id": "resize", "requirement": "Resize input.mp4 to 160 by 90 pixels, preserving its content and two-second duration.", "output": "resize.mp4", "args": { "operation": "resize", "width": 160, "height": 90 } },
+  { "id": "trim", "requirement": "Keep seconds 0.5 through 1.5 of input.mp4.", "output": "trim.mp4", "args": { "operation": "trim", "start": 0.5, "duration": 1 } },
+  { "id": "grayscale", "requirement": "Convert input.mp4 to grayscale, preserving dimensions and duration.", "output": "grayscale.mp4", "args": { "operation": "grayscale" } },
+  { "id": "hflip", "requirement": "Mirror input.mp4 horizontally.", "output": "hflip.mp4", "args": { "operation": "hflip" } },
+  { "id": "vflip", "requirement": "Mirror input.mp4 vertically.", "output": "vflip.mp4", "args": { "operation": "vflip" } },
+  { "id": "rotate90", "requirement": "Rotate input.mp4 clockwise by 90 degrees; output must be 180 by 320 pixels.", "output": "rotate90.mp4", "args": { "operation": "rotate90" } },
+  { "id": "crop", "requirement": "Crop input.mp4 to 160 by 90 pixels starting at x=80, y=44.", "output": "crop.mp4", "args": { "operation": "crop", "width": 160, "height": 90, "x": 80, "y": 44 } },
+  { "id": "fps", "requirement": "Convert input.mp4 from 12 to 6 frames per second, preserving its two-second duration.", "output": "fps.mp4", "args": { "operation": "fps", "fps": 6 } },
+  { "id": "speed", "requirement": "Play input.mp4 at double speed; output should be about one second long.", "output": "speed.mp4", "args": { "operation": "speed", "factor": 2 } },
+  { "id": "thumbnail", "requirement": "Extract the first frame of input.mp4 as a PNG thumbnail, preserving 320 by 180 dimensions.", "output": "thumbnail.png", "args": { "operation": "thumbnail" } }
+]

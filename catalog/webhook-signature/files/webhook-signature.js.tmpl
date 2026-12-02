@@ -1,0 +1,84 @@
+// Webhook signature verification for "{{name}}". Shipped by ability webhook-signature; this file is yours now.
+//
+//   import { verifyWebhook } from './{{name}}.webhook-signature.js';
+//   const r = verifyWebhook(rawBody, req.headers['x-signature'], process.env.WEBHOOK_SECRET);
+//   if (!r.ok) return res.status(400).end();     // r.reason says why; do not echo it to the sender
+//
+// Header format:  t=<unix seconds>,v1=<hex HMAC-SHA256 of "<t>.<body>">
+// (the scheme Stripe uses). Several v1 entries may be present while a secret is being rotated.
+//
+// Pass the body exactly as received (raw string or Buffer). A body that was parsed and
+// re-serialized will not match.
+import { createHmac, timingSafeEqual } from 'node:crypto';
+
+const HEX_SHA256 = /^[0-9a-f]{64}$/i;
+
+function hmac(body, secret, timestamp) {
+  return createHmac('sha256', secret).update(`${timestamp}.`).update(body).digest();
+}
+const usable = (v) => (typeof v === 'string' || Buffer.isBuffer(v) || v instanceof Uint8Array) && v.length > 0;
+const isBody = (v) => typeof v === 'string' || Buffer.isBuffer(v) || v instanceof Uint8Array;
+
+/**
+ * The header value for `body`. For tests, and for sending webhooks of your own.
+ * @param {string|Uint8Array} body
+ * @param {string|Uint8Array} secret
+ * @param {{ timestamp?: number }} [o] unix seconds (default: now)
+ */
+export function signWebhook(body, secret, { timestamp = Math.floor(Date.now() / 1000) } = {}) {
+  if (!isBody(body)) throw new TypeError('signWebhook: body must be a string or bytes');
+  if (!usable(secret)) throw new TypeError('signWebhook: secret must be a non-empty string or bytes');
+  if (!Number.isSafeInteger(timestamp) || timestamp < 0) throw new TypeError('signWebhook: timestamp must be unix seconds');
+  return `t=${timestamp},v1=${hmac(body, secret, timestamp).toString('hex')}`;
+}
+
+/**
+ * Verify a signed webhook body. Never throws.
+ * @param {string|Uint8Array} body     the raw request body
+ * @param {string} header              the signature header value
+ * @param {string|Uint8Array} secret   the shared secret
+ * @param {{ toleranceSeconds?: number, now?: () => number }} [o] now is a clock in ms (default: Date.now)
+ * @returns {{ ok: true, timestamp: number } | { ok: false, reason: string }}
+ *   reason: 'no-secret' | 'bad-body' | 'missing-signature' | 'malformed-signature' | 'signature-mismatch' | 'timestamp-outside-tolerance' | 'invalid-options'
+ */
+export function verifyWebhook(body, header, secret, options = {}) {
+  try {
+    if (options === null || typeof options !== 'object') return { ok: false, reason: 'invalid-options' };
+    const { toleranceSeconds = {{tolerance_seconds}}, now = Date.now } = options;
+    if (!Number.isFinite(toleranceSeconds) || toleranceSeconds < 0 || typeof now !== 'function') return { ok: false, reason: 'invalid-options' };
+    if (!usable(secret)) return { ok: false, reason: 'no-secret' };
+    if (!isBody(body)) return { ok: false, reason: 'bad-body' };
+    if (typeof header !== 'string' || header.trim() === '') return { ok: false, reason: 'missing-signature' };
+
+    let stamp = null;
+    const candidates = [];
+    for (const part of header.split(',')) {
+      const eq = part.indexOf('=');
+      if (eq < 0) continue;
+      const key = part.slice(0, eq).trim();
+      const value = part.slice(eq + 1).trim();
+      if (key === 't') stamp = value;
+      else if (key === 'v1') candidates.push(value);
+    }
+    if (stamp === null || !/^\d{1,15}$/.test(stamp) || candidates.length === 0) return { ok: false, reason: 'malformed-signature' };
+    const wellFormed = candidates.filter((c) => HEX_SHA256.test(c));
+    if (wellFormed.length === 0) return { ok: false, reason: 'malformed-signature' };
+
+    const timestamp = Number(stamp);
+    const want = hmac(body, secret, stamp); // the digits as sent, not re-formatted
+    // Every candidate is compared, each in constant time; equal lengths are guaranteed by HEX_SHA256.
+    let match = false;
+    for (const c of wellFormed) {
+      if (timingSafeEqual(Buffer.from(c, 'hex'), want)) match = true;
+    }
+    if (!match) return { ok: false, reason: 'signature-mismatch' };
+
+    // Replay protection, checked after the signature so an unsigned request learns nothing from it.
+    const current = now();
+    if (!Number.isFinite(current)) return { ok: false, reason: 'invalid-options' };
+    if (Math.abs(current / 1000 - timestamp) > toleranceSeconds) return { ok: false, reason: 'timestamp-outside-tolerance' };
+    return { ok: true, timestamp };
+  } catch {
+    return { ok: false, reason: 'malformed-signature' };
+  }
+}

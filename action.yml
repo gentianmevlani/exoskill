@@ -1,0 +1,58 @@
+name: Abilities verify
+description: Verify the code abilities installed in this repo (.abilities/) on every change, with inline PR annotations.
+branding: { icon: check-circle, color: green }
+inputs:
+  install:
+    description: Install id to verify (default all)
+    required: false
+    default: ''
+  prove:
+    description: Re-run the before-install test proof
+    required: false
+    default: 'false'
+  mode:
+    description: "verify (default), or upgrade: move installs to their packages' newer versions, merge component files, then verify"
+    required: false
+    default: verify
+outputs:
+  upgraded:
+    description: "upgrade mode: 'true' if any install moved to a newer package version"
+    value: ${{ steps.upgrade.outputs.upgraded }}
+  report:
+    description: "upgrade mode: path of a Markdown report (what moved, merge results, verify output) to use as a PR body"
+    value: ${{ steps.upgrade.outputs.report }}
+runs:
+  using: composite
+  steps:
+    - name: Install agent-abilities
+      shell: bash
+      run: npm ci --omit=dev --no-audit --no-fund --prefix "$GITHUB_ACTION_PATH"
+    - name: Upgrade
+      id: upgrade
+      if: inputs.mode == 'upgrade'
+      shell: bash
+      run: |
+        ab() { node "$GITHUB_ACTION_PATH/src/abilities/cli.js" "$@"; }
+        report="${RUNNER_TEMP:-/tmp}/abilities-upgrade.md"
+        pending="$(ab outdated)"
+        if ! printf '%s\n' "$pending" | grep -q ' → '; then
+          echo "upgraded=false" >> "$GITHUB_OUTPUT"
+          echo "$pending"
+          exit 0
+        fi
+        # Conflicts and verify failures are reported in the PR body, not hidden: the PR is where a person resolves them.
+        { echo '### Ability upgrades'; echo; echo '```'; ab upgrade || true; echo '```'; echo; echo '### Verify after upgrade'; echo; echo '```'; ab verify || true; echo '```'; } > "$report" 2>&1
+        cat "$report"
+        echo "upgraded=true" >> "$GITHUB_OUTPUT"
+        echo "report=$report" >> "$GITHUB_OUTPUT"
+    - name: Verify
+      if: inputs.mode != 'upgrade'
+      shell: bash
+      env:
+        INSTALL: ${{ inputs.install }}
+        PROVE: ${{ inputs.prove }}
+      run: |
+        args=(verify)
+        [ -n "$INSTALL" ] && args+=("$INSTALL")
+        [ "$PROVE" = "true" ] && args+=(--prove)
+        node "$GITHUB_ACTION_PATH/src/abilities/cli.js" "${args[@]}"

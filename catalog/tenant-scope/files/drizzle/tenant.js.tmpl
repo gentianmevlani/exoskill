@@ -1,0 +1,55 @@
+// Tenant scope for "{{table}}" — written by `abilities add tenant-scope --on {{table}}`.
+// This file is yours: edit it freely. `abilities upgrade` merges later package versions with your edits.
+//
+// Use these instead of db.select/insert/update/delete on {{table}}: each one is confined to one tenant.
+import { and, eq, sql } from 'drizzle-orm';
+import { {{table}} } from '{{rel:schema}}';
+
+function requireTenant(tenantId) {
+  // eq(column, undefined) would not filter at all: refuse rather than read every tenant's rows.
+  if (tenantId === undefined || tenantId === null || tenantId === '') throw new Error('tenant-scope: tenantId is required for {{table}}');
+  return tenantId;
+}
+
+/** The condition "this tenant's rows", optionally narrowed by `where`. Use it in any where(). */
+export function scoped(tenantId, where) {
+  return and(eq({{table}}.{{column}}, requireTenant(tenantId)), where == null ? undefined : sql`(${where})`);
+}
+
+/** A select confined to the tenant. Additional .where() calls narrow the results. */
+export function selectScoped(db, tenantId, where) {
+  let condition = scoped(tenantId, where);
+  const query = db.select().from({{table}}).where(scoped(tenantId, where));
+  const selection = {
+    where(predicate) {
+      condition = and(condition, predicate == null ? undefined : sql`(${predicate})`);
+      query.where(condition);
+      return selection;
+    },
+    orderBy(...order) { query.orderBy(...order); return selection; },
+    limit(size) { query.limit(size); return selection; },
+    offset(size) { query.offset(size); return selection; },
+    execute() { return query.execute(); },
+    then(resolve, reject) { return selection.execute().then(resolve, reject); },
+  };
+  return selection;
+}
+
+/** Insert one row or an array of rows for the tenant. A {{column}} in the values is overwritten. → rows */
+export async function insertScoped(db, tenantId, values) {
+  const own = requireTenant(tenantId);
+  const rows = (Array.isArray(values) ? values : [values]).map((v) => ({ ...v, {{column}}: own }));
+  return db.insert({{table}}).values(rows).returning();
+}
+
+/** Update the tenant's rows matching `where`. A {{column}} in the values is dropped: rows never change tenant. → rows */
+export async function updateScoped(db, tenantId, where, values) {
+  const { {{column}}: _ignored, ...rest } = values;
+  return db.update({{table}}).set(rest).where(scoped(tenantId, where)).returning();
+}
+
+/** Delete the tenant's rows matching `where`. → deleted rows */
+export async function deleteScoped(db, tenantId, where) {
+  if (where == null) throw new TypeError('tenant-scope: a delete predicate is required');
+  return db.delete({{table}}).where(scoped(tenantId, where)).returning();
+}

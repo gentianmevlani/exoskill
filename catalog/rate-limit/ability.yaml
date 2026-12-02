@@ -1,0 +1,29 @@
+ability: rate-limit
+version: 0.1.1
+kind: code
+summary: A per-key sliding-window rate limiter; callers over the limit are refused and told when to retry.
+tags: [api, safety]
+params:
+  name:      { required: true, describe: "short name for what is being limited, e.g. api or login" }
+  component: { default: "src/{{name}}.rate-limit.js", describe: "where the shipped limiter is written" }
+  limit:     { default: 60, describe: "default number of requests allowed per window, per key" }
+  window_ms: { default: 60000, describe: "default window length in milliseconds" }
+behaviors:
+  - id: under-limit-passes
+    kind: adds
+    says: The first `limit` requests from one key inside a window are allowed, and each reports how many remain.
+  - id: over-limit-refused
+    kind: adds
+    says: The next request from that key inside the window is refused, with a retry-after that says when one will be allowed; refused requests do not extend the wait.
+  - id: recovers-after-window
+    kind: adds
+    says: A request is allowed again once the oldest counted request is a full window old, and not before.
+  - id: per-key
+    kind: adds
+    says: Each key has its own budget; one caller exhausting theirs does not affect another.
+invariants: []
+anchors:
+  limiter: { kind: symbol, name: createRateLimiter, file: "{{component}}" }
+provides:
+  any:
+    - { from: files/rate-limit.js.tmpl, to: "{{component}}" }

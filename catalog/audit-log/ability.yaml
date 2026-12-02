@@ -1,0 +1,43 @@
+ability: audit-log
+version: 0.2.0
+kind: code
+summary: Every create, update and delete of a table's rows is recorded once, with who did it and the row before and after.
+tags: [data, compliance, safety]
+requires:
+  stack: { any: [drizzle] }
+params:
+  table:  { required: true, describe: "Drizzle table export name whose writes are logged, e.g. tasks (needs a unique id column)" }
+  schema: { default: src/schema.js, describe: "pgTable() module that defines the table and the audit table" }
+  audit_table: { default: auditLog, describe: "Drizzle export name of the audit table in the schema module; columns id, tableName, rowId (text), action, actor, at, before (jsonb), after (jsonb)" }
+  module: { default: "src/{{table}}.js", describe: "module exporting create(db, values, actor), get(db, id), update(db, id, values, actor), remove(db, id, actor)" }
+  component: { default: "src/{{table}}.audit.js", describe: "where the shipped audit component is written" }
+  db:     { default: src/db.js, describe: "module exporting openDb(dataDir?) -> { db, close }" }
+behaviors:
+  - id: writes-still-work
+    kind: preserves
+    says: Create, update and remove still change {{table}} as before.
+  - id: create-audited
+    kind: adds
+    says: Creating a row records exactly one entry (action create) with the actor, the row id and the new row.
+  - id: update-audited
+    kind: adds
+    says: Updating a row records exactly one entry (action update) with the actor and the row before and after. Updates that would change the row ID are rejected.
+  - id: delete-audited
+    kind: adds
+    says: Removing a row records exactly one entry (action delete) with the actor and the row as it was.
+  - id: audit-survives-restart
+    kind: adds
+    says: Audit entries are still there, in order, after closing and reopening the database.
+  - id: failed-write-leaves-no-entry
+    kind: adds
+    says: A write that fails or matches no row leaves no audit entry.
+invariants:
+  - id: writes-go-through-audit
+    says: Rows of {{table}} are only written by the audited helpers; no direct db.insert/update/delete({{table}}) elsewhere.
+anchors:
+  table:       { kind: table, name: "{{table}}", file: "{{schema}}" }
+  audit_table: { kind: table, name: "{{audit_table}}", file: "{{schema}}" }
+  actor:       { kind: column, table: "{{audit_table}}", name: actor, file: "{{schema}}" }
+provides:
+  drizzle:
+    - { from: files/drizzle/audit.js.tmpl, to: "{{component}}" }

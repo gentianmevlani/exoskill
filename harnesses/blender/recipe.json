@@ -1,0 +1,25 @@
+{
+  "schema": "exoskill.studio-recipe/v1",
+  "id": "blender-studio",
+  "adapter": "blender-studio/v1",
+  "repository": "https://github.com/blender/blender",
+  "tag": "v3.4.1",
+  "commit": "ef9ca44dee7fe3e25089dbfc49c69e9eff83ba5a",
+  "platform": "linux/arm64",
+  "baseImage": "node@sha256:de170b39439eb0e5a3444ad7d60b015614a381e10fecae2e30ec9e735122f38d",
+  "inspectFiles": [
+    {
+      "path": "source/creator/creator_args.c",
+      "gitBlobSha": "2ebdcdb35ba9c622bf33e8384ec903916ae1f2fd",
+      "requiredFlags": [
+        "--background",
+        "--factory-startup",
+        "--python",
+        "--render-frame",
+        "--render-output"
+      ]
+    }
+  ],
+  "runtimePackage": "blender (Debian bookworm arm64 3.4.1)",
+  "notes": "Reviewed stateful 3D studio adapter class. Runs headless Blender 3.4.1 offline inside a read-only, non-root Linux arm64 Docker container."
+}

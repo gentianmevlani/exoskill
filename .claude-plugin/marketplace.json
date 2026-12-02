@@ -1,0 +1,14 @@
+{
+  "name": "agent-abilities",
+  "owner": {
+    "name": "Ship-gate",
+    "url": "https://github.com/Ship-gate"
+  },
+  "plugins": [
+    {
+      "name": "agent-abilities",
+      "source": "./",
+      "description": "/abilities picker for agent tools (caveman, headroom, taste) and verified code capabilities, plus Reflexes hooks."
+    }
+  ]
+}

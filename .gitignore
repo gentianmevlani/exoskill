@@ -1,0 +1,10 @@
+node_modules/
+coverage/
+.DS_Store
+*.tgz
+*.log
+/.harnesses/
+/.tmp-home/
+/.env
+/.env.*
+!/.env.example

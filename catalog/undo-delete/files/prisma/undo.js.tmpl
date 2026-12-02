@@ -1,0 +1,26 @@
+// Undo Delete for Prisma model "{{table}}" — written by `abilities add undo-delete --on {{table}}`.
+// This file is yours: edit it freely. `abilities upgrade` merges later package versions with your edits.
+
+/**
+ * Hide a row instead of destroying it. `where` carries what the app requires of the caller
+ * (owner, tenant, role…), as a Prisma where object. Returns true if a row was hidden.
+ */
+export async function softRemove(db, id, where = {}) {
+  const { count } = await db.{{lcfirst:table}}.updateMany({
+    where: { ...where, id, {{column}}: null },
+    data: { {{column}}: new Date() },
+  });
+  return count > 0;
+}
+
+/**
+ * Bring a hidden row back with the same id and fields. `where` carries the restore policy;
+ * a caller it does not match restores nothing and gets false.
+ */
+export async function restoreRemoved(db, id, where = {}) {
+  const { count } = await db.{{lcfirst:table}}.updateMany({
+    where: { ...where, id, {{column}}: { not: null } },
+    data: { {{column}}: null },
+  });
+  return count > 0;
+}

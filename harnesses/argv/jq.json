@@ -1,0 +1,27 @@
+{
+  "id": "jq-cli",
+  "adapter": "argv/v1",
+  "repository": "https://github.com/jqlang/jq",
+  "commit": "4467af7068b1bcd7f882defff6e7ea674c5357f4",
+  "archiveSha256": "956d0957757e0fc401565b78d98722b129b2fd5a8a2e770d2b28ef9a571ff804",
+  "archivePrefix": "jqlang-jq-4467af7/",
+  "platform": "linux/arm64",
+  "baseImage": "node@sha256:de170b39439eb0e5a3444ad7d60b015614a381e10fecae2e30ec9e735122f38d",
+  "buildInterface": "Autoconf + GNU make native CLI",
+  "buildDependencies": ["build-essential", "autoconf", "automake", "libtool", "bison", "flex"],
+  "inspect": ["README.md", "configure.ac", "Makefile.am", "COPYING"],
+  "binaries": [{ "name": "jq", "source": "jq" }],
+  "steps": [ ["autoreconf", "-fi"], ["./configure", "--disable-docs", "--disable-maintainer-mode", "--enable-all-static", "--without-oniguruma"], ["make", "-j2"] ],
+  "tools": [
+    {
+      "name": "json_query", "description": "Run a bounded jq filter against local JSON inside isolated runtime; output valid JSON lines. Regex functions are unavailable in this minimal build.",
+      "binary": "jq", "argv": ["-c", "{filter}", "{input}"], "output": "stdout", "check": "json-lines",
+      "inputSchema": { "type": "object", "additionalProperties": false, "required": ["input", "output", "filter"], "properties": { "input": { "type": "string" }, "output": { "type": "string" }, "filter": { "type": "string", "maxLength": 1024 } } }
+    }
+  ],
+  "selftest": {
+    "input": "{\"items\":[{\"price\":12},{\"price\":25}]}\n",
+    "calls": [ { "tool": "json_query", "args": { "input": "input", "output": "total.json", "filter": ".items|map(.price)|add" } } ],
+    "result": "total.json", "expected": "37\n"
+  }
+}

@@ -1,0 +1,31 @@
+ability: webhook-signature
+version: 0.1.1
+kind: code
+summary: Verifies HMAC-SHA256 signed webhook bodies in constant time and rejects replays outside a tolerance window.
+tags: [api, security]
+params:
+  name:      { required: true, describe: "short name of the webhook sender, e.g. stripe or billing" }
+  component: { default: "src/{{name}}.webhook-signature.js", describe: "where the shipped verifier is written" }
+  tolerance_seconds: { default: 300, describe: "how far a signature timestamp may be from now, in seconds" }
+behaviors:
+  - id: accepts-signed
+    kind: adds
+    says: A body signed with the shared secret and a current timestamp is accepted, as a string or as raw bytes.
+  - id: rejects-tampered
+    kind: adds
+    says: A changed body, a changed timestamp, or a signature made with a different secret is rejected.
+  - id: rejects-malformed
+    kind: adds
+    says: A missing, empty, garbled, or wrong-length signature (or a missing secret) is rejected with a reason; verification never throws.
+  - id: rejects-stale
+    kind: adds
+    says: A correctly signed body whose timestamp is more than {{tolerance_seconds}} seconds from now is rejected, so a captured request cannot be replayed later.
+invariants:
+  - id: constant-time-compare
+    says: "In {{component}}, a signature or digest is never compared with ==, ===, != or !==; comparison goes through crypto.timingSafeEqual."
+anchors:
+  verify: { kind: symbol, name: verifyWebhook, file: "{{component}}" }
+  sign:   { kind: symbol, name: signWebhook, file: "{{component}}" }
+provides:
+  any:
+    - { from: files/webhook-signature.js.tmpl, to: "{{component}}" }

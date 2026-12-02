@@ -1,0 +1,52 @@
+ability: undo-delete
+version: 0.5.0
+kind: code
+summary: Deleting a record hides it instead of destroying it; its owner can restore it with the same id.
+tags: [data, safety]
+requires:
+  stack: { any: [drizzle, prisma] }
+params:
+  table:  { required: true, describe: "Drizzle table export name, e.g. records; Prisma model name, e.g. Record" }
+  schema: { default: src/schema.js, describe: "file that defines the table: pgTable() module, or prisma/schema.prisma" }
+  column: { default: deletedAt, describe: soft-delete column property (Prisma field) name }
+  module: { default: "src/{{table}}.js", describe: "module exporting create/list/get/remove/restore" }
+  component: { default: "src/{{table}}.undo.js", describe: "where the shipped soft-delete/restore component is written" }
+  db:     { default: src/db.js, describe: "module exporting openDb(dataDir?) -> { db, close }" }
+  remove: { default: remove, describe: "symbol that deletes; Class.method allowed, e.g. CustomerRepo.delete" }
+  restore: { default: restore, describe: "symbol that restores; Class.method allowed" }
+  related: { describe: "optional: a table whose rows reference this one (enables restore-keeps-relationships)" }
+  restore_policy: { describe: "who may restore: a policy doc in the repo (path, optionally #section) or 'inline: <rule>'. Unbound → unknown" }
+behaviors:
+  - id: delete-hides
+    kind: preserves
+    says: After remove, the record is absent from list and get.
+  - id: restore-keeps-identity
+    kind: adds
+    says: After remove then restore by its owner, get returns the same id and fields.
+  - id: restore-authorized
+    kind: adds
+    says: Only actors allowed by the bound restore policy ({{restore_policy}}) can restore; anyone else is refused and the record stays hidden.
+  - id: survives-restart
+    kind: adds
+    says: Deleted state and restore both persist across closing and reopening the database.
+  - id: restore-keeps-relationships
+    kind: adds
+    when: related
+    says: Rows in {{related}} that referenced the record still reference it, unchanged, after delete and restore.
+invariants:
+  - id: reads-filter-deleted
+    says: Every read of {{table}} excludes rows where {{column}} is set.
+  - id: no-hard-delete
+    says: Rows of {{table}} are never removed with db.delete(); remove sets {{column}}.
+anchors:
+  table:   { kind: table, name: "{{table}}", file: "{{schema}}" }
+  column:  { kind: column, table: "{{table}}", name: "{{column}}", file: "{{schema}}" }
+  remove:  { kind: symbol, name: "{{remove}}", file: "{{module}}" }
+  restore: { kind: symbol, name: "{{restore}}", file: "{{module}}" }
+  readers: { kind: query_on, table: "{{table}}", file: "{{schema}}" }
+  policy:  { kind: policy, rule: "{{restore_policy}}", enforced_by: "{{restore}}", file: "{{module}}" }
+provides:
+  drizzle:
+    - { from: files/drizzle/undo.js.tmpl, to: "{{component}}" }
+  prisma:
+    - { from: files/prisma/undo.js.tmpl, to: "{{component}}" }

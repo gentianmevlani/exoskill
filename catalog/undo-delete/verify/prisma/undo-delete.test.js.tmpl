@@ -1,0 +1,72 @@
+// Behavior tests for ability undo-delete on table "{{table}}". Generated from a package template.
+// Test names start with the behavior id; `abilities verify` maps results back to the contract.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+const load = (p) => import(pathToFileURL(path.resolve(process.cwd(), p)).href);
+const api = await load('{{module}}');
+const { openDb } = await load('{{db}}');
+const fn = (name) => {
+  assert.equal(typeof api[name], 'function', `{{module}} must export ${name}()`);
+  return api[name];
+};
+const sample = (owner) => ({ title: 'sample', body: 'sample', ownerId: owner });
+
+test('delete-hides: removed record is absent from list and get', async () => {
+  const { db, close } = await openDb();
+  try {
+    const r = await fn('create')(db, sample('alice'));
+    await fn('remove')(db, r.id, 'alice');
+    assert.equal((await fn('list')(db)).some((x) => x.id === r.id), false);
+    assert.ok(!(await fn('get')(db, r.id)));
+  } finally { await close(); }
+});
+
+test('restore-keeps-identity: owner restores same id and fields', async () => {
+  const { db, close } = await openDb();
+  try {
+    const r = await fn('create')(db, sample('alice'));
+    await fn('remove')(db, r.id, 'alice');
+    await fn('restore')(db, r.id, 'alice');
+    const back = await fn('get')(db, r.id);
+    assert.ok(back, 'restored record is visible again');
+    assert.equal(back.id, r.id);
+    assert.equal(back.ownerId, r.ownerId);
+    assert.ok((await fn('list')(db)).some((x) => x.id === r.id));
+  } finally { await close(); }
+});
+
+test('restore-authorized: non-owner cannot restore', async () => {
+  const { db, close } = await openDb();
+  try {
+    const restore = fn('restore');
+    const r = await fn('create')(db, sample('alice'));
+    await fn('remove')(db, r.id, 'alice');
+    let result = null;
+    try { result = await restore(db, r.id, 'mallory'); } catch { result = null; }
+    assert.ok(!result, 'restore by non-owner returns nothing or throws');
+    assert.ok(!(await fn('get')(db, r.id)), 'record stays hidden');
+  } finally { await close(); }
+});
+
+test('survives-restart: delete and restore persist across reopen', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'abilities-restart-'));
+  try {
+    const restore = fn('restore');
+    let { db, close } = await openDb(dir);
+    const r = await fn('create')(db, sample('alice'));
+    await fn('remove')(db, r.id, 'alice');
+    await close();
+    ({ db, close } = await openDb(dir));
+    assert.ok(!(await fn('get')(db, r.id)), 'still hidden after restart');
+    await restore(db, r.id, 'alice');
+    await close();
+    ({ db, close } = await openDb(dir));
+    assert.ok(await fn('get')(db, r.id), 'still restored after restart');
+    await close();
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});

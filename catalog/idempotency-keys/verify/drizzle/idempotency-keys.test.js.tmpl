@@ -1,0 +1,124 @@
+// Behavior tests for ability idempotency-keys on operation "{{operation}}". Generated from a package template.
+// Test names start with the behavior id; `abilities verify` maps results back to the contract.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+const load = (p) => import(pathToFileURL(path.resolve(process.cwd(), p)).href);
+const { openDb } = await load('{{db}}');
+// Loaded inside each test: the component does not exist on the tree before install, and a test
+// has to run and fail there, not crash the file.
+const component = async () => {
+  assert.ok(fs.existsSync('{{component}}'), '{{component}} is missing');
+  const { withIdempotency } = await load('{{component}}');
+  assert.equal(typeof withIdempotency, 'function', '{{component}} must export withIdempotency()');
+  return withIdempotency;
+};
+// An operation with a side effect the test can count.
+const counter = () => {
+  const op = async () => ({ charge: ++op.runs, amount: 500 });
+  op.runs = 0;
+  return op;
+};
+
+test('replay-returns-stored: same key runs the operation once and returns the same result', async () => {
+  const withIdempotency = await component();
+  const { db, close } = await openDb();
+  try {
+    const op = counter();
+    const first = await withIdempotency(db, 'caller-a', 'key-1', op);
+    const second = await withIdempotency(db, 'caller-a', 'key-1', op);
+    assert.equal(op.runs, 1, 'the operation ran once');
+    assert.deepEqual(first, { charge: 1, amount: 500 });
+    assert.deepEqual(second, first);
+  } finally { await close(); }
+});
+
+test('replay-returns-stored: same-transaction replay only returns completed results', async () => {
+  const withIdempotency = await component();
+  const { db, close } = await openDb();
+  const unexpected = () => assert.fail('the replay must not run');
+  try {
+    await db.transaction(async (tx) => {
+      const result = await withIdempotency(tx, 'caller-a', 'key-1', async (opTx) => {
+        await assert.rejects(withIdempotency(opTx, 'caller-a', 'key-1', unexpected), { code: 'IDEMPOTENCY_IN_FLIGHT' });
+        return null;
+      });
+      assert.equal(result, null);
+      assert.equal(await withIdempotency(tx, 'caller-a', 'key-1', unexpected), null);
+    });
+  } finally { await close(); }
+});
+
+test('keys-independent: different keys each run and keep their own result', async () => {
+  const withIdempotency = await component();
+  const { db, close } = await openDb();
+  try {
+    const op = counter();
+    const a = await withIdempotency(db, 'caller-a', 'key-a', op);
+    const b = await withIdempotency(db, 'caller-a', 'key-b', op);
+    assert.equal(op.runs, 2, 'each key ran the operation');
+    assert.deepEqual([a.charge, b.charge], [1, 2]);
+    assert.deepEqual(await withIdempotency(db, 'caller-a', 'key-a', op), a);
+    assert.deepEqual(await withIdempotency(db, 'caller-a', 'key-b', op), b);
+    assert.equal(op.runs, 2, 'replays ran nothing');
+    const other = await withIdempotency(db, 'caller-b', 'key-a', op);
+    assert.equal(other.charge, 3, 'another caller owns an independent key');
+    assert.deepEqual(await withIdempotency(db, 'caller-b', 'key-a', op), other);
+    assert.deepEqual(await withIdempotency(db, 'caller-a', 'key-a', op), a);
+    await assert.rejects(withIdempotency(db, '', 'key-a', op), TypeError);
+  } finally { await close(); }
+});
+
+test('survives-restart: stored result is returned after closing and reopening the database', async () => {
+  const withIdempotency = await component();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'abilities-restart-'));
+  try {
+    const op = counter();
+    let { db, close } = await openDb(dir);
+    const first = await withIdempotency(db, 'caller-a', 'key-1', op);
+    await close();
+    ({ db, close } = await openDb(dir));
+    try {
+      assert.deepEqual(await withIdempotency(db, 'caller-a', 'key-1', op), first);
+      assert.equal(op.runs, 1, 'the operation did not run again after restart');
+    } finally { await close(); }
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('failure-not-stored: a throwing operation stores nothing, so a retry runs again', async () => {
+  const withIdempotency = await component();
+  const { db, close } = await openDb();
+  try {
+    let runs = 0;
+    const flaky = async () => {
+      runs += 1;
+      if (runs === 1) throw new Error('card declined');
+      return { attempt: runs };
+    };
+    await assert.rejects(withIdempotency(db, 'caller-a', 'key-1', flaky), /card declined/);
+    assert.deepEqual(await withIdempotency(db, 'caller-a', 'key-1', flaky), { attempt: 2 }, 'the retry ran the operation');
+    assert.deepEqual(await withIdempotency(db, 'caller-a', 'key-1', flaky), { attempt: 2 }, 'and its result is now stored');
+    assert.equal(runs, 2);
+  } finally { await close(); }
+});
+
+test('concurrent-runs-once: two calls with the same key at the same time run the operation once', async () => {
+  const withIdempotency = await component();
+  const { db, close } = await openDb();
+  try {
+    let runs = 0;
+    const slow = async () => {
+      runs += 1;
+      await new Promise((r) => setTimeout(r, 50));
+      return { charge: runs };
+    };
+    const [a, b] = await Promise.all([withIdempotency(db, 'caller-a', 'key-1', slow), withIdempotency(db, 'caller-a', 'key-1', slow)]);
+    assert.equal(runs, 1, 'the operation ran once');
+    assert.deepEqual(a, { charge: 1 });
+    assert.deepEqual(b, a);
+  } finally { await close(); }
+});

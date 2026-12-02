@@ -1,0 +1,57 @@
+// Idempotency keys for "{{operation}}" — written by `abilities add idempotency-keys --on {{operation}}`.
+// This file is yours: edit it freely. `abilities upgrade` merges later package versions with your edits.
+//
+// The app provides the key table. In {{schema}}:
+//
+//   export const {{table}} = pgTable('idempotency_keys', {
+//     scope: text('scope').notNull(),
+//     key: text('key').notNull(),
+//     result: jsonb('result'),
+//     completed: boolean('completed').notNull().default(true),
+//     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+//   }, (t) => [primaryKey({ columns: [t.scope, t.key] })]);
+//
+// and the matching DDL wherever the app creates its tables:
+//
+//   CREATE TABLE IF NOT EXISTS idempotency_keys (
+//     scope text NOT NULL, key text NOT NULL, result jsonb, completed boolean NOT NULL DEFAULT true,
+//     created_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (scope, key));
+// For an existing table, add the completed column with the same default before upgrading.
+import { and, eq } from 'drizzle-orm';
+import { {{table}} } from '{{rel:schema}}';
+
+const SCOPE = '{{operation}}';
+
+/**
+ * Run `fn` at most once per operation, trusted caller scope and key. Derive `caller` from the
+ * authenticated principal or tenant context. Never take the scope from request data.
+ *
+ * `fn(tx)` runs inside one transaction together with the key. Do its database writes through
+ * `tx`: if it throws, they and the key roll back, so a retry runs it again. Effects outside the
+ * database (an HTTP call, an email) cannot be rolled back; make those safe to repeat.
+ *
+ * The result is stored as JSON, and every call returns the stored form (a Date comes back as a
+ * string, undefined as null). Two calls with the same key at the same time do not both run: the
+ * primary key makes a separate transaction wait for the first and then read its result.
+ * Re-entry in the same transaction while the key is in flight throws IDEMPOTENCY_IN_FLIGHT.
+ */
+export async function withIdempotency(db, caller, key, fn) {
+  if (typeof caller !== 'string' || caller.trim() === '') throw new TypeError('idempotency caller scope must be a non-empty string');
+  if (typeof key !== 'string' || key === '') throw new TypeError('idempotency key must be a non-empty string');
+  if (typeof fn !== 'function') throw new TypeError('idempotency operation must be a function');
+  const scope = JSON.stringify([SCOPE, caller]);
+  const mine = and(eq({{table}}.scope, scope), eq({{table}}.key, key));
+  return db.transaction(async (tx) => {
+    const [claimed] = await tx.insert({{table}}).values({ scope, key, completed: false })
+      .onConflictDoNothing({ target: [{{table}}.scope, {{table}}.key] }).returning({ key: {{table}}.key });
+    if (!claimed) {
+      const [seen] = await tx.select({ result: {{table}}.result, completed: {{table}}.completed }).from({{table}}).where(mine);
+      if (!seen.completed) throw Object.assign(new Error('idempotency key is already in flight in this transaction'), { code: 'IDEMPOTENCY_IN_FLIGHT' });
+      return seen.result;
+    }
+    const result = await fn(tx);
+    const [stored] = await tx.update({{table}}).set({ result: result ?? null, completed: true }).where(mine)
+      .returning({ result: {{table}}.result });
+    return stored.result;
+  }, { isolationLevel: 'read committed' });
+}

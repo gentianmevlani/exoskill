@@ -1,0 +1,91 @@
+// Behavior tests for ability rate-limit "{{name}}". Generated from a package template.
+// Test names start with the behavior id; `abilities verify` maps results back to the contract.
+// The component is imported inside each test so the tests run (and fail) on a tree without it.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+const load = () => import(pathToFileURL(path.resolve(process.cwd(), '{{component}}')).href);
+// No real sleeping: the limiter reads this clock.
+async function setup(opts) {
+  const { createRateLimiter } = await load();
+  assert.equal(typeof createRateLimiter, 'function', '{{component}} must export createRateLimiter()');
+  const clock = { t: 1_000_000 };
+  return { clock, limiter: createRateLimiter({ ...opts, now: () => clock.t }) };
+}
+
+test('under-limit-passes: the first `limit` requests in a window are allowed', async () => {
+  const { limiter, clock } = await setup({ limit: 3, windowMs: 1000 });
+  for (const remaining of [2, 1, 0]) {
+    const r = limiter.check('alice');
+    assert.equal(r.allowed, true);
+    assert.equal(r.remaining, remaining);
+    assert.equal(r.retryAfterMs, 0);
+    clock.t += 100;
+  }
+});
+
+test('under-limit-passes: the shared limiter uses the configured defaults', async () => {
+  const { limiter } = await load();
+  assert.equal(limiter.limit, {{limit}});
+  assert.equal(limiter.windowMs, {{window_ms}});
+  assert.equal(limiter.check('under-limit-default-key').allowed, true);
+});
+
+test('over-limit-refused: request N+1 is refused with a retry-after', async () => {
+  const { limiter, clock } = await setup({ limit: 3, windowMs: 1000 });
+  for (let i = 0; i < 3; i++) { assert.equal(limiter.check('alice').allowed, true); clock.t += 100; }
+  // Now t0+300; the oldest counted request was at t0, so the next slot opens at t0+1000.
+  const r = limiter.check('alice');
+  assert.equal(r.allowed, false);
+  assert.equal(r.remaining, 0);
+  assert.equal(r.retryAfterMs, 700);
+  // Hammering while refused must not push the wait out.
+  clock.t += 200;
+  for (let i = 0; i < 10; i++) assert.equal(limiter.check('alice').allowed, false);
+  assert.equal(limiter.check('alice').retryAfterMs, 500);
+});
+
+test('recovers-after-window: allowed again once the oldest request leaves the window, not before', async () => {
+  const { limiter, clock } = await setup({ limit: 2, windowMs: 1000 });
+  assert.equal(limiter.check('alice').allowed, true); // t0
+  clock.t += 400;
+  assert.equal(limiter.check('alice').allowed, true); // t0+400
+  clock.t += 599;                                     // t0+999
+  assert.equal(limiter.check('alice').allowed, false);
+  clock.t += 1;                                       // t0+1000: the first request is a full window old
+  assert.equal(limiter.check('alice').allowed, true);
+  // Sliding, not fixed: the request at t0+400 still counts, so the budget is full again.
+  const r = limiter.check('alice');
+  assert.equal(r.allowed, false);
+  assert.equal(r.retryAfterMs, 400);
+  clock.t += 5000;
+  assert.equal(limiter.check('alice').remaining, 1);
+});
+
+test('per-key: one caller cannot exhaust another caller\'s budget', async () => {
+  const { limiter } = await setup({ limit: 2, windowMs: 1000 });
+  limiter.check('alice'); limiter.check('alice');
+  assert.equal(limiter.check('alice').allowed, false);
+  const bob = limiter.check('bob');
+  assert.equal(bob.allowed, true);
+  assert.equal(bob.remaining, 1);
+  limiter.reset('alice');
+  assert.equal(limiter.check('alice').allowed, true);
+  assert.equal(limiter.check('bob').allowed, true);
+  assert.equal(limiter.check('bob').allowed, false);
+  assert.throws(() => limiter.check({ account: 'alice' }), TypeError);
+  assert.throws(() => limiter.reset({ account: 'bob' }), TypeError);
+});
+
+test('recovers-after-window: a backward clock correction does not extend a wait', async () => {
+  const { limiter, clock } = await setup({ limit: 1, windowMs: 1000 });
+  assert.equal(limiter.check('alice').allowed, true);
+  clock.t += 400;
+  assert.equal(limiter.check('alice').retryAfterMs, 600);
+  clock.t -= 5000;
+  assert.equal(limiter.check('alice').retryAfterMs, 600);
+  clock.t += 600;
+  assert.equal(limiter.check('alice').allowed, true);
+});

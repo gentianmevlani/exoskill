@@ -1,0 +1,71 @@
+skill: "ability:tenant-scope@{{table}}"
+checks:
+  - id: reads-scoped-to-tenant-select
+    invariant: reads-scoped-to-tenant
+    language: tsx
+    files: ["**/*.{js,mjs,ts,tsx,jsx}"]
+    severity: error
+    message: "This select on {{table}} can return another tenant's rows. Use selectScoped(), or add scoped(tenantId, ...) to its where()."
+    rule:
+      pattern: $DB.select($$$).from({{table}})
+      not:
+        inside:
+          stopBy: end
+          all:
+            - pattern: $Q.where($$$)
+            - has:
+                stopBy: end
+                any:
+                  - pattern: scoped($$$)
+                  - pattern: "eq({{table}}.{{column}}, $T)"
+    examples:
+      bad: |
+        const rows = await db.select().from({{table}}).where(eq({{table}}.id, id));
+      good: |
+        const rows = await db.select().from({{table}}).where(scoped(tenantId, eq({{table}}.id, id)));
+  - id: reads-scoped-to-tenant-query
+    invariant: reads-scoped-to-tenant
+    language: tsx
+    files: ["**/*.{js,mjs,ts,tsx,jsx}"]
+    severity: error
+    message: "This relational query on {{table}} can return another tenant's rows. Filter with eq on {{column}}."
+    rule:
+      any:
+        - pattern: $DB.query.{{table}}.findMany($$$)
+        - pattern: $DB.query.{{table}}.findFirst($$$)
+      not:
+        has:
+          stopBy: end
+          any:
+            - pattern: scoped($$$)
+            - pattern: "eq($T.{{column}}, $V)"
+    examples:
+      bad: |
+        const rows = await db.query.{{table}}.findMany({ where: (t, { eq }) => eq(t.id, id) });
+      good: |
+        const rows = await db.query.{{table}}.findMany({ where: (t, { eq }) => eq(t.{{column}}, tenantId) });
+  - id: writes-scoped-to-tenant
+    invariant: writes-scoped-to-tenant
+    language: tsx
+    files: ["**/*.{js,mjs,ts,tsx,jsx}"]
+    severity: error
+    message: "This write on {{table}} can change another tenant's rows. Use updateScoped() / deleteScoped(), or add scoped(tenantId, ...) to its where()."
+    rule:
+      any:
+        - pattern: $DB.update({{table}})
+        - pattern: $DB.delete({{table}})
+      not:
+        inside:
+          stopBy: end
+          all:
+            - pattern: $Q.where($$$)
+            - has:
+                stopBy: end
+                any:
+                  - pattern: scoped($$$)
+                  - pattern: "eq({{table}}.{{column}}, $T)"
+    examples:
+      bad: |
+        await db.delete({{table}}).where(eq({{table}}.id, id));
+      good: |
+        await db.delete({{table}}).where(scoped(tenantId, eq({{table}}.id, id)));

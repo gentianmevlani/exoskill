@@ -1,0 +1,35 @@
+{
+  "id": "brotli-cli",
+  "adapter": "argv/v1",
+  "repository": "https://github.com/google/brotli",
+  "commit": "028fb5a23661f123017c060daa546b55cf4bde29",
+  "archiveSha256": "eb5f7dadf215d0670665fd81566e1fe2dfdc154d983f09142de7299df4c182e6",
+  "archivePrefix": "google-brotli-028fb5a/",
+  "platform": "linux/arm64",
+  "baseImage": "node@sha256:de170b39439eb0e5a3444ad7d60b015614a381e10fecae2e30ec9e735122f38d",
+  "buildInterface": "CMake native CLI",
+  "buildDependencies": ["build-essential", "cmake"],
+  "inspect": ["README.md", "CMakeLists.txt", "LICENSE", "c/tools/brotli.c"],
+  "binaries": [{ "name": "brotli", "source": "out/brotli" }],
+  "steps": [
+    ["cmake", "-S", ".", "-B", "out", "-DCMAKE_BUILD_TYPE=Release", "-DBUILD_SHARED_LIBS=OFF", "-DBROTLI_BUILD_TOOLS=ON"],
+    ["cmake", "--build", "out", "--target", "brotli", "-j2"]
+  ],
+  "tools": [
+    {
+      "name": "brotli_compress", "description": "Losslessly compress a local file into Brotli; independently check decompressed bytes.",
+      "binary": "brotli", "argv": ["--no-copy-stat", "--quality={quality}", "--output={output}", "{input}"], "output": "file", "check": "brotli-roundtrip",
+      "inputSchema": { "type": "object", "additionalProperties": false, "required": ["input", "output"], "properties": { "input": { "type": "string" }, "output": { "type": "string" }, "quality": { "type": "integer", "minimum": 0, "maximum": 11, "default": 5 } } }
+    },
+    {
+      "name": "brotli_decompress", "description": "Decompress one local Brotli file inside isolated runtime.",
+      "binary": "brotli", "argv": ["--decompress", "--no-copy-stat", "--output={output}", "{input}"], "output": "file",
+      "inputSchema": { "type": "object", "additionalProperties": false, "required": ["input", "output"], "properties": { "input": { "type": "string" }, "output": { "type": "string" } } }
+    }
+  ],
+  "selftest": {
+    "input": "Exo Skeleton lossless capability. Exo Skeleton lossless capability.\n",
+    "calls": [ { "tool": "brotli_compress", "args": { "input": "input", "output": "compressed.br", "quality": 5 } }, { "tool": "brotli_decompress", "args": { "input": "compressed.br", "output": "restored.txt" } } ],
+    "result": "restored.txt", "expected": "Exo Skeleton lossless capability. Exo Skeleton lossless capability.\n"
+  }
+}

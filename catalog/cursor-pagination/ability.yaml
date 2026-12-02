@@ -1,0 +1,40 @@
+ability: cursor-pagination
+version: 0.1.1
+kind: code
+summary: Lists of a table are paged with an opaque keyset cursor on id, so pages stay stable while rows are added or removed.
+tags: [data, api]
+requires:
+  stack: { any: [drizzle] }
+params:
+  table:     { required: true, describe: "Drizzle table export name, e.g. articles; it needs a unique, ordered id column (number, bigint, text or UUID)" }
+  schema:    { default: src/schema.js, describe: "pgTable() module that defines the table" }
+  db:        { default: src/db.js, describe: "module exporting openDb(dataDir?) -> { db, close }" }
+  component: { default: "src/{{table}}.pagination.js", describe: "where the shipped paginate() component is written" }
+  max_limit: { default: 100, describe: largest page size a caller can get }
+behaviors:
+  - id: stable-pages
+    kind: adds
+    says: Walking pages returns rows in id order without repeats while ids stay fixed. A deleted row can disappear, and a new id behind the cursor is outside the rest of the walk.
+  - id: limit-capped
+    kind: adds
+    says: A page never holds more than {{max_limit}} rows, whatever limit is asked for.
+  - id: malformed-cursor-rejected
+    kind: adds
+    says: A malformed cursor is rejected with an INVALID_CURSOR error.
+  - id: last-page-ends
+    kind: adds
+    says: The last page has nextCursor null, also when the row count is an exact multiple of the limit; every earlier page has a cursor.
+  - id: where-respected
+    kind: adds
+    says: A where condition applies to every page, not only the first.
+invariants:
+  - id: no-offset
+    says: No Drizzle query on {{table}} pages with OFFSET; lists go through paginate.
+anchors:
+  table:   { kind: table, name: "{{table}}", file: "{{schema}}" }
+  id:      { kind: column, table: "{{table}}", name: id, file: "{{schema}}" }
+  db:      { kind: symbol, name: openDb, file: "{{db}}" }
+  readers: { kind: query_on, table: "{{table}}", file: "{{schema}}" }
+provides:
+  drizzle:
+    - { from: files/drizzle/pagination.js.tmpl, to: "{{component}}" }

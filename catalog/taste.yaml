@@ -1,0 +1,12 @@
+ability: taste
+kind: agent
+summary: Design-taste skill so agents build less generic frontends (layout, type, color, spacing, motion).
+tags: [design, frontend]
+source: https://github.com/Leonxlnx/taste-skill
+detect:
+  claude: [{ skill: design-taste-frontend }]
+  codex: [{ skill: design-taste-frontend }, { skill: gpt-taste }]
+install:
+  any:
+    - npx -y skills add https://github.com/Leonxlnx/taste-skill --skill design-taste-frontend
+notes: The repo also ships gpt-taste, a stricter variant tuned for GPT/Codex.

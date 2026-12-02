@@ -1,0 +1,9 @@
+{
+  "name": "undo-delete-demo-app",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@electric-sql/pglite": "0.2.17",
+    "drizzle-orm": "0.38.4"
+  }
+}

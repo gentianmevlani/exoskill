@@ -1,0 +1,6 @@
+{
+  "@ast-grep/napi": {
+    "version": "0.33.0",
+    "integrity": "sha512-6heRMmomhSD0dkummRQ+R4xWXXmc41OaDPoPI49mKJXPyvwJPdPZUcQjXdIitOVL4uJV+qM2ZBucDPENDBSixw=="
+  }
+}

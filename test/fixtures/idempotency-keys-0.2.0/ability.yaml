@@ -1,0 +1,39 @@
+ability: idempotency-keys
+version: 0.2.0
+kind: code
+summary: Repeating an operation with the same key for the same authenticated caller returns the stored result.
+tags: [data, safety, payments]
+requires:
+  stack: { any: [drizzle] }
+params:
+  operation: { required: true, describe: "name of the operation being made idempotent, e.g. payments; keys are stored under it, so installs can share one table" }
+  schema:    { default: src/schema.js, describe: "pgTable() module; it must export the key table (shape in the component's header)" }
+  table:     { default: idempotencyKeys, describe: "Drizzle export name of the key table: scope text, key text, result jsonb, primary key (scope, key)" }
+  db:        { default: src/db.js, describe: "module exporting openDb(dataDir?) -> { db, close }; it must create the key table" }
+  component: { default: "src/{{operation}}.idempotency.js", describe: "where the shipped withIdempotency() component is written" }
+behaviors:
+  - id: replay-returns-stored
+    kind: adds
+    says: A second call with the same key and caller scope returns the first result without rerunning the operation.
+  - id: keys-independent
+    kind: adds
+    says: Calls with different keys or different caller scopes each run the operation and keep their own result.
+  - id: survives-restart
+    kind: adds
+    says: A stored result is still returned, without running the operation, after closing and reopening the database.
+  - id: failure-not-stored
+    kind: adds
+    says: When the operation throws, the error reaches the caller, nothing is stored, and a retry with the same key runs it again.
+  - id: concurrent-runs-once
+    kind: adds
+    says: Two calls with the same key started at the same time run the operation once and both get its result.
+invariants: []
+anchors:
+  table:  { kind: table, name: "{{table}}", file: "{{schema}}" }
+  scope:  { kind: column, table: "{{table}}", name: scope, file: "{{schema}}" }
+  key:    { kind: column, table: "{{table}}", name: key, file: "{{schema}}" }
+  result: { kind: column, table: "{{table}}", name: result, file: "{{schema}}" }
+  db:     { kind: symbol, name: openDb, file: "{{db}}" }
+provides:
+  drizzle:
+    - { from: files/drizzle/idempotency.js.tmpl, to: "{{component}}" }

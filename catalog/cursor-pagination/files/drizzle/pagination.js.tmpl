@@ -1,0 +1,58 @@
+// Cursor pagination for "{{table}}" — written by `abilities add cursor-pagination --on {{table}}`.
+// This file is yours: edit it freely. `abilities upgrade` merges later package versions with your edits.
+import { and, asc, gt, sql } from 'drizzle-orm';
+import { {{table}} } from '{{rel:schema}}';
+
+export const MAX_LIMIT = {{max_limit}};
+export const DEFAULT_LIMIT = Math.min(20, MAX_LIMIT);
+
+/** Thrown for a malformed cursor. Map it to a 400 at the API boundary. */
+export class InvalidCursorError extends Error {
+  constructor() {
+    super('invalid cursor: pass the nextCursor of a previous page, or nothing for the first page');
+    this.name = 'InvalidCursorError';
+    this.code = 'INVALID_CURSOR';
+  }
+}
+
+const ID_TYPE = {{table}}.id.dataType;
+const UUID = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
+const encodeCursor = (id) => Buffer.from(JSON.stringify({ id: typeof id === 'bigint' ? String(id) : id })).toString('base64url');
+
+function decodeCursor(cursor) {
+  let id;
+  if (typeof cursor !== 'string') throw new InvalidCursorError();
+  try { ({ id } = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8'))); } catch { throw new InvalidCursorError(); }
+  if (encodeCursor(id) !== cursor) throw new InvalidCursorError();
+  if (ID_TYPE === 'number' && Number.isFinite(id)) return id;
+  if (ID_TYPE === 'bigint' && typeof id === 'string' && /^-?(?:0|[1-9]\d{0,18})$/.test(id) && id !== '-0') {
+    const integer = BigInt(id);
+    if (BigInt.asIntN(64, integer) === integer) return integer;
+  }
+  if (ID_TYPE === 'string' && typeof id === 'string' && !id.includes('\0') && ({{table}}.id.columnType !== 'PgUUID' || UUID.test(id))) return id;
+  throw new InvalidCursorError();
+}
+
+/**
+ * One page of {{table}} in id order.
+ *   after — the nextCursor of the previous page; omit for the first page
+ *   limit — page size; defaults to DEFAULT_LIMIT, capped at MAX_LIMIT
+ *   where — a Drizzle condition applied to every page (tenant, owner, status…)
+ * Returns { items, nextCursor }; nextCursor is null on the last page.
+ *
+ * The cursor is the last id seen (keyset), not a row offset, so rows added or removed between
+ * fetches never shift a page. Rows are ordered by id only: a row inserted later with a smaller id
+ * than the cursor (random UUIDs) is not seen by a walk already past it.
+ */
+export async function paginate(db, { after, limit = DEFAULT_LIMIT, where } = {}) {
+  if (!Number.isInteger(limit) || limit < 1) throw new RangeError('limit must be a positive integer');
+  const size = Math.min(limit, MAX_LIMIT);
+  const afterId = after === undefined || after === null ? null : decodeCursor(after);
+  // One extra row tells whether another page exists without a second query.
+  const rows = await db.select().from({{table}})
+    .where(and(where === undefined ? undefined : sql`(${where})`, afterId === null ? undefined : gt({{table}}.id, afterId)))
+    .orderBy(asc({{table}}.id))
+    .limit(size + 1);
+  const items = rows.slice(0, size);
+  return { items, nextCursor: rows.length > size ? encodeCursor(items[items.length - 1].id) : null };
+}

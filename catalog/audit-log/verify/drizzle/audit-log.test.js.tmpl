@@ -1,0 +1,125 @@
+// Behavior tests for ability audit-log on table "{{table}}". Generated from a package template.
+// Test names start with the behavior id; `abilities verify` maps results back to the contract.
+// Assumes rows of {{table}} can be created from { title } and that title is NOT NULL.
+// Entries are read straight from the audit table, not through the component.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { getTableName, sql } from 'drizzle-orm';
+
+const load = (p) => import(pathToFileURL(path.resolve(process.cwd(), p)).href);
+const api = await load('{{module}}');
+const schema = await load('{{schema}}');
+const { openDb } = await load('{{db}}');
+const component = () => load('{{component}}');
+const fn = (name) => {
+  assert.equal(typeof api[name], 'function', `{{module}} must export ${name}()`);
+  return api[name];
+};
+// Every entry for {{table}}, oldest first. Fails (inside the test) while the audit table does not exist.
+async function entries(db) {
+  const audit = schema['{{audit_table}}'];
+  assert.ok(audit, '{{schema}} must export {{audit_table}}');
+  const rows = await db.select().from(audit).orderBy(audit.id);
+  return rows.filter((e) => e.tableName === getTableName(schema['{{table}}']));
+}
+
+test('writes-still-work: create, update and remove change the table', async () => {
+  const { db, close } = await openDb();
+  try {
+    const row = await fn('create')(db, { title: 'first' }, 'alice');
+    assert.equal((await fn('get')(db, row.id)).title, 'first');
+    await fn('update')(db, row.id, { title: 'second' }, 'alice');
+    assert.equal((await fn('get')(db, row.id)).title, 'second');
+    await fn('remove')(db, row.id, 'alice');
+    assert.ok(!(await fn('get')(db, row.id)));
+  } finally { await close(); }
+});
+
+test('create-audited: one entry with the actor and the new row', async () => {
+  const { db, close } = await openDb();
+  try {
+    const row = await fn('create')(db, { title: 'first' }, 'alice');
+    const log = await entries(db);
+    assert.equal(log.length, 1, 'exactly one entry');
+    const [e] = log;
+    assert.deepEqual([e.rowId, e.action, e.actor], [String(row.id), 'create', 'alice']);
+    assert.ok(e.at instanceof Date, 'entry has a timestamp');
+    assert.equal(e.before, null);
+    assert.equal(e.after.title, 'first');
+    const { auditedCreate } = await component();
+    const batch = await auditedCreate(db, 'alice', [{ title: 'second' }, { title: 'third' }]);
+    assert.equal(batch.length, 2);
+    assert.deepEqual((await entries(db)).slice(1).map((entry) => entry.rowId).sort(), batch.map((item) => String(item.id)).sort());
+  } finally { await close(); }
+});
+
+test('update-audited: one entry with the actor, before and after', async () => {
+  const { db, close } = await openDb();
+  try {
+    const row = await fn('create')(db, { title: 'first' }, 'alice');
+    await fn('update')(db, row.id, { title: 'second' }, 'bob');
+    const log = (await entries(db)).filter((e) => e.action !== 'create');
+    assert.equal(log.length, 1, 'exactly one entry for the update');
+    const [e] = log;
+    assert.deepEqual([e.rowId, e.action, e.actor], [String(row.id), 'update', 'bob']);
+    assert.equal(e.before.title, 'first');
+    assert.equal(e.after.title, 'second');
+  } finally { await close(); }
+});
+
+test('delete-audited: one entry with the actor and the row as it was', async () => {
+  const { db, close } = await openDb();
+  try {
+    const row = await fn('create')(db, { title: 'first' }, 'alice');
+    await fn('remove')(db, row.id, 'carol');
+    const log = (await entries(db)).filter((e) => e.action !== 'create');
+    assert.equal(log.length, 1, 'exactly one entry for the delete');
+    const [e] = log;
+    assert.deepEqual([e.rowId, e.action, e.actor], [String(row.id), 'delete', 'carol']);
+    assert.equal(e.before.title, 'first');
+    assert.equal(e.after, null);
+  } finally { await close(); }
+});
+
+test('audit-survives-restart: entries persist across reopen', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'abilities-restart-'));
+  try {
+    let { db, close } = await openDb(dir);
+    const row = await fn('create')(db, { title: 'first' }, 'alice');
+    await fn('update')(db, row.id, { title: 'second' }, 'bob');
+    await close();
+    ({ db, close } = await openDb(dir));
+    try {
+      const log = await entries(db);
+      assert.deepEqual(log.map((e) => [e.rowId, e.action, e.actor]), [[String(row.id), 'create', 'alice'], [String(row.id), 'update', 'bob']]);
+      await fn('remove')(db, row.id, 'carol');
+    } finally { await close(); }
+    ({ db, close } = await openDb(dir));
+    try {
+      assert.deepEqual((await entries(db)).map((e) => e.action), ['create', 'update', 'delete']);
+    } finally { await close(); }
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('failed-write-leaves-no-entry: a rejected or no-op write is not logged', async () => {
+  const { db, close } = await openDb();
+  try {
+    assert.deepEqual(await entries(db), []);
+    await assert.rejects(() => fn('create')(db, { title: null }, 'alice'), 'a row without a title is rejected');
+    assert.deepEqual(await entries(db), [], 'no entry for the rejected create');
+    const row = await fn('create')(db, { title: 'first' }, 'alice');
+    await assert.rejects(() => fn('update')(db, row.id, { title: null }, 'bob'), 'an update to a null title is rejected');
+    try { await fn('update')(db, row.id + 1000, { title: 'ghost' }, 'bob'); } catch { /* refusing by throwing is fine */ }
+    try { await fn('remove')(db, row.id + 1000, 'bob'); } catch { /* refusing by throwing is fine */ }
+    assert.deepEqual((await entries(db)).map((e) => e.action), ['create'], 'only the successful create is logged');
+    assert.equal((await fn('get')(db, row.id)).title, 'first');
+    const audit = schema['{{audit_table}}'];
+    await db.execute(sql`alter table ${audit} add constraint abilities_test_actor check (${sql.identifier(audit.actor.name)} <> 'audit-blocked')`);
+    await assert.rejects(() => fn('update')(db, row.id, { title: 'rollback' }, 'audit-blocked'));
+    assert.equal((await fn('get')(db, row.id)).title, 'first', 'a rejected audit entry rolls back the row write');
+  } finally { await close(); }
+});

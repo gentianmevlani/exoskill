@@ -1,0 +1,24 @@
+{
+  "schema": "abilities.harness/v1",
+  "id": "code-reliability",
+  "version": "0.1.0",
+  "summary": "Check JavaScript and TypeScript for debugger statements before finishing.",
+  "tool": {
+    "name": "@ast-grep/napi",
+    "version": "0.33.0",
+    "source": "https://github.com/ast-grep/ast-grep",
+    "integrity": "sha512-6heRMmomhSD0dkummRQ+R4xWXXmc41OaDPoPI49mKJXPyvwJPdPZUcQjXdIitOVL4uJV+qM2ZBucDPENDBSixw=="
+  },
+  "inputs": ["**/*.{js,mjs,cjs,jsx,ts,mts,cts,tsx}"],
+  "excludeDirectories": [".git", "node_modules", ".harnesses"],
+  "controls": ["verification", "completion_gate"],
+  "permissions": ["read project source", "write .harnesses/code-reliability/receipt.json"],
+  "checks": [
+    {
+      "id": "no-debugger",
+      "rule": { "kind": "debugger_statement" },
+      "message": "Remove the debugger statement before finishing.",
+      "examples": { "bad": "debugger;", "good": "const message = 'debugger;';" }
+    }
+  ]
+}

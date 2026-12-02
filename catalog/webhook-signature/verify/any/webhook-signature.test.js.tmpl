@@ -1,0 +1,92 @@
+// Behavior tests for ability webhook-signature "{{name}}". Generated from a package template.
+// Test names start with the behavior id; `abilities verify` maps results back to the contract.
+// The component is imported inside each test so the tests run (and fail) on a tree without it.
+// Expected signatures are computed here with node:crypto, independently of the component's signWebhook.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import { createHmac } from 'node:crypto';
+import { pathToFileURL } from 'node:url';
+
+const load = async () => {
+  const m = await import(pathToFileURL(path.resolve(process.cwd(), '{{component}}')).href);
+  assert.equal(typeof m.verifyWebhook, 'function', '{{component}} must export verifyWebhook()');
+  return m;
+};
+const SECRET = 'whsec_test_only';
+const BODY = '{"id":"evt_1","amount":4200}';
+const T = 1_700_000_000;                       // unix seconds
+const at = (seconds) => ({ now: () => seconds * 1000 });
+const mac = (body, secret, t) => createHmac('sha256', secret).update(`${t}.`).update(body).digest('hex');
+const header = (body = BODY, secret = SECRET, t = T) => `t=${t},v1=${mac(body, secret, t)}`;
+const rejected = (r, reason) => {
+  assert.equal(r.ok, false);
+  if (reason) assert.equal(r.reason, reason);
+};
+
+test('accepts-signed: a correctly signed body with a current timestamp is accepted', async () => {
+  const { verifyWebhook, signWebhook } = await load();
+  assert.deepEqual(verifyWebhook(BODY, header(), SECRET, at(T)), { ok: true, timestamp: T });
+  assert.equal(verifyWebhook(Buffer.from(BODY), header(), SECRET, at(T + 30)).ok, true, 'raw bytes');
+  assert.equal(verifyWebhook(BODY, header().toUpperCase().replace('T=', 't=').replace('V1=', 'v1='), SECRET, at(T)).ok, true, 'hex case');
+  // Secret rotation: any matching v1 entry is enough.
+  assert.equal(verifyWebhook(BODY, `t=${T},v1=${mac(BODY, 'old-secret', T)},v1=${mac(BODY, SECRET, T)}`, SECRET, at(T)).ok, true);
+  // signWebhook produces exactly this scheme.
+  assert.equal(signWebhook(BODY, SECRET, { timestamp: T }), header());
+});
+
+test('rejects-tampered: a changed body, changed timestamp, or wrong secret is rejected', async () => {
+  const { verifyWebhook } = await load();
+  assert.equal(verifyWebhook(BODY, header(), SECRET, at(T)).ok, true, 'control: the untampered request is accepted');
+  rejected(verifyWebhook(BODY.replace('4200', '9900'), header(), SECRET, at(T)), 'signature-mismatch');
+  rejected(verifyWebhook(BODY + ' ', header(), SECRET, at(T)), 'signature-mismatch');
+  rejected(verifyWebhook(BODY, header(BODY, 'not-the-secret'), SECRET, at(T)), 'signature-mismatch');
+  rejected(verifyWebhook(BODY, header(), 'not-the-secret', at(T)), 'signature-mismatch');
+  const distinct = Buffer.from(mac(BODY, SECRET, T), 'hex');
+  for (let i = 0; i < distinct.length; i++) {
+    const changed = Buffer.from(distinct);
+    changed[i] ^= 1;
+    rejected(verifyWebhook(BODY, `t=${T},v1=${changed.toString('hex')}`, SECRET, at(T)), 'signature-mismatch');
+  }
+  // The timestamp is part of what is signed: moving it invalidates the signature.
+  rejected(verifyWebhook(BODY, `t=${T + 1},v1=${mac(BODY, SECRET, T)}`, SECRET, at(T)), 'signature-mismatch');
+  // A signature over the body alone (no timestamp) is not accepted.
+  const bare = createHmac('sha256', SECRET).update(BODY).digest('hex');
+  rejected(verifyWebhook(BODY, `t=${T},v1=${bare}`, SECRET, at(T)), 'signature-mismatch');
+});
+
+test('rejects-malformed: missing, garbled, or wrong-length signatures are rejected without throwing', async () => {
+  const { verifyWebhook } = await load();
+  assert.equal(verifyWebhook(BODY, header(), SECRET, at(T)).ok, true, 'control: a well-formed request is accepted');
+  const good = mac(BODY, SECRET, T);
+  for (const h of [undefined, null, '', '   ', 42, {}, ['t=1']]) rejected(verifyWebhook(BODY, h, SECRET, at(T)), 'missing-signature');
+  const garbled = [
+    'garbage', '=', ',,,', `v1=${good}`, `t=${T}`, `t=,v1=${good}`, `t=abc,v1=${good}`, `t=-${T},v1=${good}`,
+    `t=${T},v1=`, `t=${T},v1=zz`, `t=${T},v1=${'z'.repeat(64)}`,
+    `t=${T},v1=${good.slice(0, 63)}`,        // one hex digit short
+    `t=${T},v1=${good.slice(0, 32)}`,        // half length
+    `t=${T},v1=${good}00`,                   // one byte long
+    `t=${T},v0=${good}`,                     // unknown scheme only
+  ];
+  for (const h of garbled) rejected(verifyWebhook(BODY, h, SECRET, at(T)), 'malformed-signature');
+  for (const s of [undefined, null, '', 0]) rejected(verifyWebhook(BODY, header(), s, at(T)), 'no-secret');
+  for (const b of [undefined, null, 7, { id: 'evt_1' }]) rejected(verifyWebhook(b, header(), SECRET, at(T)), 'bad-body');
+});
+
+test('rejects-stale: a valid signature outside the tolerance window is rejected', async () => {
+  const { verifyWebhook } = await load();
+  const tol = {{tolerance_seconds}};
+  assert.equal(verifyWebhook(BODY, header(), SECRET, at(T + tol)).ok, true, 'at the edge of the default tolerance');
+  rejected(verifyWebhook(BODY, header(), SECRET, at(T + tol + 1)), 'timestamp-outside-tolerance');
+  rejected(verifyWebhook(BODY, header(), SECRET, at(T + 86_400)), 'timestamp-outside-tolerance');
+  rejected(verifyWebhook(BODY, header(), SECRET, at(T - tol - 1)), 'timestamp-outside-tolerance'); // signed "in the future"
+  // The window is configurable per call.
+  assert.equal(verifyWebhook(BODY, header(), SECRET, { ...at(T + 10), toleranceSeconds: 10 }).ok, true);
+  rejected(verifyWebhook(BODY, header(), SECRET, { ...at(T + 11), toleranceSeconds: 10 }), 'timestamp-outside-tolerance');
+  for (const toleranceSeconds of [NaN, Infinity, -1, '300']) {
+    rejected(verifyWebhook(BODY, header(), SECRET, { ...at(T), toleranceSeconds }), 'invalid-options');
+  }
+  rejected(verifyWebhook(BODY, header(), SECRET, { now: () => NaN }), 'invalid-options');
+  rejected(verifyWebhook(BODY, header(), SECRET, null), 'invalid-options');
+  rejected(verifyWebhook(BODY, header(), SECRET, { get now() { throw new Error('clock unavailable'); } }));
+});

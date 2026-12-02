@@ -1,0 +1,43 @@
+ability: tenant-scope
+version: 0.1.1
+kind: code
+summary: Tenant-scoped helpers confine reads and writes to one tenant and stamp each new row.
+tags: [data, security, multi-tenant]
+requires:
+  stack: { any: [drizzle] }
+conflicts:
+  - ability: audit-log
+    match: [schema, table]
+    reason: The shipped audit and tenant helpers both own writes to this table and do not compose.
+params:
+  table:  { required: true, describe: "Drizzle table export name, e.g. projects" }
+  schema: { default: src/schema.js, describe: "pgTable() module that defines the table" }
+  column: { default: tenantId, describe: "tenant column property name on the table (text)" }
+  module: { default: "src/{{table}}.js", describe: "module exporting create(db, tenantId, values), list(db, tenantId), get(db, tenantId, id), update(db, tenantId, id, values), remove(db, tenantId, id)" }
+  component: { default: "src/{{table}}.tenant.js", describe: "where the shipped tenant-scoping component is written" }
+  db:     { default: src/db.js, describe: "module exporting openDb(dataDir?) -> { db, close }" }
+behaviors:
+  - id: tenant-reads-own
+    kind: preserves
+    says: A tenant lists and gets the rows it created.
+  - id: tenant-isolated-reads
+    kind: adds
+    says: A tenant never sees another tenant's rows, in list or in get by id.
+  - id: tenant-isolated-writes
+    kind: adds
+    says: Update and remove by one tenant leave another tenant's rows unchanged.
+  - id: create-stamps-tenant
+    kind: adds
+    says: A row created for a tenant carries that tenant in {{column}}, whatever the supplied values say, and an update cannot move it to another tenant.
+invariants:
+  - id: reads-scoped-to-tenant
+    says: Every select or relational query on {{table}} filters on {{column}} (scoped(...) or eq({{table}}.{{column}}, ...)).
+  - id: writes-scoped-to-tenant
+    says: Every db.update() / db.delete() on {{table}} filters on {{column}}.
+anchors:
+  table:   { kind: table, name: "{{table}}", file: "{{schema}}" }
+  column:  { kind: column, table: "{{table}}", name: "{{column}}", file: "{{schema}}" }
+  readers: { kind: query_on, table: "{{table}}", file: "{{schema}}" }
+provides:
+  drizzle:
+    - { from: files/drizzle/tenant.js.tmpl, to: "{{component}}" }

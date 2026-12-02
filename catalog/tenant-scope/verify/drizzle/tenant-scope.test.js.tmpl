@@ -1,0 +1,78 @@
+// Behavior tests for ability tenant-scope on table "{{table}}". Generated from a package template.
+// Test names start with the behavior id; `abilities verify` maps results back to the contract.
+// Assumes rows of {{table}} can be created from { name } and that {{column}} holds text.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { eq } from 'drizzle-orm';
+
+const load = (p) => import(pathToFileURL(path.resolve(process.cwd(), p)).href);
+const api = await load('{{module}}');
+const { openDb } = await load('{{db}}');
+const { {{table}}: table } = await load('{{schema}}');
+const component = () => load('{{component}}');
+const fn = (name) => {
+  assert.equal(typeof api[name], 'function', `{{module}} must export ${name}()`);
+  return api[name];
+};
+const ids = (rows) => rows.map((r) => r.id);
+
+test('tenant-reads-own: a tenant lists and gets its own rows', async () => {
+  const { db, close } = await openDb();
+  try {
+    const a = await fn('create')(db, 'acme', { name: 'a1' });
+    const b = await fn('create')(db, 'acme', { name: 'a2' });
+    assert.deepEqual(ids(await fn('list')(db, 'acme')).sort(), [a.id, b.id].sort());
+    const got = await fn('get')(db, 'acme', a.id);
+    assert.equal(got?.id, a.id);
+    assert.equal(got.name, 'a1');
+  } finally { await close(); }
+});
+
+test('tenant-isolated-reads: another tenant sees nothing in list or get', async () => {
+  const { db, close } = await openDb();
+  try {
+    const a = await fn('create')(db, 'acme', { name: 'secret' });
+    const g = await fn('create')(db, 'globex', { name: 'own' });
+    assert.deepEqual(ids(await fn('list')(db, 'globex')), [g.id]);
+    assert.ok(!(await fn('get')(db, 'globex', a.id)), 'get by id must not cross tenants');
+    assert.ok(await fn('get')(db, 'acme', a.id), 'the owner still sees it');
+    const { selectScoped } = await component();
+    assert.deepEqual(ids(await selectScoped(db, 'acme').orderBy(table.id).where(eq(table.id, a.id)).limit(1)), [a.id]);
+    assert.deepEqual(await selectScoped(db, 'acme').where(eq(table.id, g.id)), [], 'a chained filter retains the tenant constraint');
+  } finally { await close(); }
+});
+
+test('tenant-isolated-writes: update and remove by another tenant change nothing', async () => {
+  const { db, close } = await openDb();
+  try {
+    const a = await fn('create')(db, 'acme', { name: 'before' });
+    try { await fn('update')(db, 'globex', a.id, { name: 'hijacked' }); } catch { /* refusing by throwing is fine */ }
+    try { await fn('remove')(db, 'globex', a.id); } catch { /* refusing by throwing is fine */ }
+    const still = await fn('get')(db, 'acme', a.id);
+    assert.ok(still, 'row survives a foreign remove');
+    assert.equal(still.name, 'before', 'row is unchanged by a foreign update');
+    await fn('update')(db, 'acme', a.id, { name: 'after' });
+    assert.equal((await fn('get')(db, 'acme', a.id)).name, 'after', 'the owner can still update');
+    const { deleteScoped } = await component();
+    await assert.rejects(deleteScoped(db, 'acme'), TypeError);
+    assert.equal((await fn('get')(db, 'acme', a.id)).name, 'after');
+    await fn('remove')(db, 'acme', a.id);
+    assert.ok(!(await fn('get')(db, 'acme', a.id)), 'the owner can still remove');
+  } finally { await close(); }
+});
+
+test('create-stamps-tenant: created rows carry the tenant and cannot be moved', async () => {
+  const { db, close } = await openDb();
+  try {
+    const row = await fn('create')(db, 'acme', { name: 'mine', {{column}}: 'globex' });
+    assert.equal(row.{{column}}, 'acme', 'the tenant comes from the caller, not from the values');
+    try { await fn('update')(db, 'acme', row.id, { name: 'moved', {{column}}: 'globex' }); } catch { /* refusing by throwing is fine */ }
+    assert.ok(await fn('get')(db, 'acme', row.id), 'row stays with its tenant');
+    assert.deepEqual(await fn('list')(db, 'globex'), []);
+    const { insertScoped } = await component();
+    const batch = await insertScoped(db, 'acme', [{ name: 'one' }, { name: 'two', {{column}}: 'globex' }]);
+    assert.deepEqual(batch.map((item) => item.{{column}}), ['acme', 'acme']);
+  } finally { await close(); }
+});

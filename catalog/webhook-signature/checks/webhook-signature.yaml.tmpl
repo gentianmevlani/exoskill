@@ -1,0 +1,26 @@
+skill: "ability:webhook-signature@{{name}}"
+checks:
+  - id: constant-time-compare
+    invariant: constant-time-compare
+    language: tsx
+    files: ["{{component}}"]
+    severity: error
+    message: "A signature or digest is compared with an equality operator, which leaks timing. Compare byte buffers with crypto.timingSafeEqual."
+    rule:
+      kind: binary_expression
+      any:
+        - pattern: $A === $B
+        - pattern: $A !== $B
+        - pattern: $A == $B
+        - pattern: $A != $B
+      has:
+        any:
+          - { kind: identifier, regex: "(?i)(sig|digest|hmac|expected|want)" }
+          - { kind: call_expression, regex: "\\.(digest|toString)\\(" }
+    examples:
+      bad: |
+        const expected = createHmac('sha256', secret).update(body).digest('hex');
+        if (signature === expected) accept();
+      good: |
+        const expected = createHmac('sha256', secret).update(body).digest();
+        if (given.length === expected.length && timingSafeEqual(given, expected)) accept();

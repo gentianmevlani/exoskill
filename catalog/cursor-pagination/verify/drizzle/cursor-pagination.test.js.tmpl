@@ -1,0 +1,138 @@
+// Behavior tests for ability cursor-pagination on table "{{table}}". Generated from a package template.
+// Test names start with the behavior id; `abilities verify` maps results back to the contract.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { randomUUID } from 'node:crypto';
+import { asc, eq, getTableColumns, notInArray } from 'drizzle-orm';
+
+const load = (p) => import(pathToFileURL(path.resolve(process.cwd(), p)).href);
+const { openDb } = await load('{{db}}');
+const { {{table}}: table } = await load('{{schema}}');
+// Loaded inside each test: the component does not exist on the tree before install, and a test
+// has to run and fail there, not crash the file.
+const component = async () => {
+  assert.ok(fs.existsSync('{{component}}'), '{{component}} is missing');
+  const { paginate } = await load('{{component}}');
+  assert.equal(typeof paginate, 'function', '{{component}} must export paginate()');
+  return paginate;
+};
+
+// Rows are built from the table definition: a value for every required column without a default.
+let serial = 0;
+const VALUE = { string: (n) => `sample-${String(n).padStart(8, '0')}`, number: (n) => n, boolean: () => false, date: () => new Date(), json: () => ({}), bigint: (n) => 9007199254740992n + BigInt(n) };
+const value = (col, n) => col.columnType === 'PgUUID' ? randomUUID() : (VALUE[col.dataType] || VALUE.string)(n);
+function sampleRow() {
+  serial += 1;
+  const row = {};
+  for (const [name, col] of Object.entries(getTableColumns(table))) {
+    if (col.notNull && !col.hasDefault) row[name] = value(col, serial);
+  }
+  return row;
+}
+const orderedIds = async (db) => (await db.select({ id: table.id }).from(table).orderBy(asc(table.id))).map((row) => row.id);
+async function seed(db, n, descending = false) {
+  const samples = Array.from({ length: n }, sampleRow);
+  if (descending && !table.id.generated && table.id.generatedIdentity?.type !== 'always') {
+    const ids = samples.map((_, i) => value(table.id, serial + n - i));
+    ids.sort((a, b) => a < b ? 1 : a > b ? -1 : 0);
+    samples.forEach((row, i) => { row.id = ids[i]; });
+    serial += n;
+  }
+  await db.insert(table).values(samples);
+  return orderedIds(db);
+}
+async function walk(paginate, db, opts, between = async () => {}) {
+  const pages = [];
+  let after;
+  do {
+    const page = await paginate(db, { ...opts, after });
+    pages.push(page);
+    after = page.nextCursor;
+    if (after !== null) await between(pages.length);
+    assert.ok(pages.length < 1000, 'the walk ends');
+  } while (after !== null);
+  return pages;
+}
+const idsOf = (pages) => pages.flatMap((p) => p.items.map((r) => r.id));
+
+test('stable-pages: every row exactly once, in order, while rows are inserted and deleted between fetches', async () => {
+  const paginate = await component();
+  const { db, close } = await openDb();
+  try {
+    const seeded = await seed(db, 7, true);
+    const expected = seeded.slice(0, 3);
+    const pages = await walk(paginate, db, { limit: 3 }, async (n) => {
+      if (n !== 1) return;
+      // After the first page: new rows arrive and a row already returned is deleted.
+      await db.delete(table).where(eq(table.id, seeded[0]));
+      await seed(db, 2);
+      const live = await orderedIds(db);
+      expected.push(...live.slice(live.indexOf(seeded[2]) + 1));
+    });
+    const ids = idsOf(pages);
+    assert.equal(new Set(ids).size, ids.length, 'no row is returned twice');
+    assert.deepEqual(ids, expected, 'rows come in database id order across pages');
+    for (const id of seeded) assert.ok(ids.includes(id), `row ${id} is returned`);
+    assert.ok(pages.every((p) => p.items.length <= 3), 'no page is larger than the limit');
+  } finally { await close(); }
+});
+
+test('limit-capped: a page never holds more than {{max_limit}} rows', async () => {
+  const paginate = await component();
+  const { db, close } = await openDb();
+  try {
+    const seeded = await seed(db, {{max_limit}} + 5);
+    const page = await paginate(db, { limit: {{max_limit}} + 1000 });
+    assert.equal(page.items.length, {{max_limit}});
+    assert.ok(page.nextCursor, 'the rest is on the next page');
+    const rest = await paginate(db, { limit: {{max_limit}} + 1000, after: page.nextCursor });
+    assert.deepEqual([...page.items, ...rest.items].map((r) => r.id), seeded);
+  } finally { await close(); }
+});
+
+test('malformed-cursor-rejected: a cursor paginate did not issue is refused with INVALID_CURSOR', async () => {
+  const paginate = await component();
+  const { db, close } = await openDb();
+  try {
+    const seeded = await seed(db, 4);
+    const b64 = (v) => Buffer.from(JSON.stringify(v)).toString('base64url');
+    const { nextCursor } = await paginate(db, { limit: 2 });
+    const bad = ['', 'not-a-cursor', String(seeded[1]), b64({}), b64({ id: null }), b64({ id: { gt: 0 } }), b64([String(seeded[1])]), `${nextCursor}x`, 42];
+    for (const after of bad) {
+      await assert.rejects(paginate(db, { limit: 2, after }), (e) => e.code === 'INVALID_CURSOR' && /invalid cursor/i.test(e.message), `cursor ${JSON.stringify(after)} must be rejected`);
+    }
+    // The issued cursor itself still works.
+    assert.deepEqual((await paginate(db, { limit: 2, after: nextCursor })).items.map((r) => r.id), seeded.slice(2));
+  } finally { await close(); }
+});
+
+test('last-page-ends: nextCursor is null on the last page only', async () => {
+  const paginate = await component();
+  const { db, close } = await openDb();
+  try {
+    assert.deepEqual(await paginate(db, { limit: 2 }), { items: [], nextCursor: null }, 'an empty table is one empty last page');
+    const seeded = await seed(db, 4);
+    const even = await walk(paginate, db, { limit: 2 });
+    assert.deepEqual(even.map((p) => p.items.length), [2, 2], 'an exact multiple of the limit has no empty trailing page');
+    assert.deepEqual(even.map((p) => typeof p.nextCursor), ['string', 'object']);
+    assert.equal(even[1].nextCursor, null);
+    const odd = await walk(paginate, db, { limit: 3 });
+    assert.deepEqual(odd.map((p) => p.items.length), [3, 1]);
+    assert.equal(odd[1].nextCursor, null);
+    assert.deepEqual(idsOf(odd), seeded);
+  } finally { await close(); }
+});
+
+test('where-respected: the where condition applies to every page', async () => {
+  const paginate = await component();
+  const { db, close } = await openDb();
+  try {
+    const seeded = await seed(db, 9);
+    const hidden = [seeded[0], seeded[3], seeded[4], seeded[8]];
+    const pages = await walk(paginate, db, { limit: 2, where: notInArray(table.id, hidden) });
+    assert.deepEqual(idsOf(pages), seeded.filter((id) => !hidden.includes(id)));
+  } finally { await close(); }
+});

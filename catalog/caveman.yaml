@@ -1,0 +1,15 @@
+ability: caveman
+kind: agent
+summary: Terse "caveman" replies from the agent to cut output tokens. Always-on via hooks.
+tags: [tokens, cost]
+source: https://github.com/JuliusBrussee/caveman
+detect:
+  claude: [{ plugin: caveman }, { skill: caveman }, { hook: caveman }]
+  codex: [{ skill: caveman }]
+install:
+  claude:
+    - claude plugin marketplace add JuliusBrussee/caveman
+    - claude plugin install caveman@caveman
+  codex:
+    - npx -y skills add JuliusBrussee/caveman
+notes: The skills-only install has no always-on hooks; see the repo's INSTALL.md.

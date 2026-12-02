@@ -1,0 +1,40 @@
+skill: "ability:undo-delete@{{table}}"
+checks:
+  - id: reads-filter-deleted-prisma
+    invariant: reads-filter-deleted
+    language: tsx
+    files: ["**/*.{js,mjs,ts,tsx,jsx}"]
+    severity: error
+    message: "This Prisma read on {{table}} can return deleted rows. Add {{column}}: null to its where."
+    rule:
+      any:
+        - pattern: $DB.{{lcfirst:table}}.findMany($$$)
+        - pattern: $DB.{{lcfirst:table}}.findFirst($$$)
+        - pattern: $DB.{{lcfirst:table}}.findFirstOrThrow($$$)
+        - pattern: $DB.{{lcfirst:table}}.findUnique($$$)
+        - pattern: $DB.{{lcfirst:table}}.findUniqueOrThrow($$$)
+        - pattern: $DB.{{lcfirst:table}}.count($$$)
+        - pattern: $DB.{{lcfirst:table}}.aggregate($$$)
+        - pattern: $DB.{{lcfirst:table}}.groupBy($$$)
+      not:
+        has: { stopBy: end, kind: pair, regex: "^{{column}}:\\s*null$" }
+    examples:
+      bad: |
+        const rows = await prisma.{{lcfirst:table}}.findMany({ where: { ownerId } });
+      good: |
+        const rows = await prisma.{{lcfirst:table}}.findMany({ where: { ownerId, {{column}}: null } });
+  - id: no-hard-delete-prisma
+    invariant: no-hard-delete
+    language: tsx
+    files: ["**/*.{js,mjs,ts,tsx,jsx}"]
+    severity: error
+    message: "Hard delete on {{table}} breaks undo. Set {{column}} with update() instead."
+    rule:
+      any:
+        - pattern: $DB.{{lcfirst:table}}.delete($$$)
+        - pattern: $DB.{{lcfirst:table}}.deleteMany($$$)
+    examples:
+      bad: |
+        await prisma.{{lcfirst:table}}.deleteMany({ where: { id } });
+      good: |
+        await prisma.{{lcfirst:table}}.updateMany({ where: { id, {{column}}: null }, data: { {{column}}: new Date() } });

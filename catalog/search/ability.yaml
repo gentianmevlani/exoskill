@@ -1,0 +1,23 @@
+ability: search
+version: 0.1.0
+kind: code
+summary: Text search over a table that returns only rows the caller may see — including every obligation of the abilities it builds on.
+tags: [data, search]
+requires:
+  stack: { any: [drizzle] }
+  abilities: ["undo-delete@{{table}}"]   # deleted rows must stay out of search results too
+params:
+  table:  { required: true, describe: Drizzle table export name }
+  schema: { default: src/schema.js }
+  module: { default: "src/{{table}}.js", describe: module that defines the search symbol }
+  search: { default: search, describe: "search symbol; Class.method allowed" }
+behaviors:
+  - id: search-finds
+    kind: adds
+    says: Searching for part of a row's text field returns that row.
+  - id: search-hides-deleted
+    kind: adds
+    says: A deleted row never appears in search results, even when it matches; it appears again after restore.
+anchors:
+  table:  { kind: table, name: "{{table}}", file: "{{schema}}" }
+  search: { kind: symbol, name: "{{search}}", file: "{{module}}" }

@@ -1,0 +1,7 @@
+{
+  "name": "agent-abilities",
+  "version": "0.1.0",
+  "description": "Abilities: /abilities picker for agent tools and verified code capabilities, plus Reflexes hooks that surface skills and run ability checks after edits.",
+  "license": "Apache-2.0",
+  "mcpServers": "./mcp/stdio.json"
+}

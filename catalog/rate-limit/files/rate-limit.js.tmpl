@@ -1,0 +1,91 @@
+// Rate limiter "{{name}}": sliding-window log, per key. Shipped by ability rate-limit; this file is yours now.
+//
+//   import { limiter } from './{{name}}.rate-limit.js';
+//   const r = limiter.check(req.ip);            // or a user id, an API key, …
+//   if (!r.allowed) {
+//     res.setHeader('Retry-After', Math.ceil(r.retryAfterMs / 1000));
+//     return res.status(429).end();
+//   }
+//
+// Exact: at most `limit` allowed requests in any `windowMs` span, per key. Costs up to `limit`
+// timestamps per active key. A custom store uses synchronous get/set/delete. Use a separate
+// distributed limiter when the budget must be enforced across multiple processes.
+
+/** In-memory store. A store is { get(key), set(key, value), delete(key) } and optionally sweep(keep). */
+export function createMemoryStore() {
+  const map = new Map();
+  return {
+    get: (key) => map.get(key),
+    set: (key, value) => { map.set(key, value); },
+    delete: (key) => { map.delete(key); },
+    /** Drop every entry for which keep(value) is false. Stops idle keys from piling up. */
+    sweep(keep) { for (const [k, v] of map) if (!keep(v)) map.delete(k); },
+    get size() { return map.size; },
+  };
+}
+
+/**
+ * @param {object} [o]
+ * @param {number} [o.limit]     allowed requests per window, per key
+ * @param {number} [o.windowMs]  window length in ms
+ * @param {object} [o.store]     where per-key state lives (default: in memory)
+ * @param {() => number} [o.now] monotonic clock in ms (default: performance.now)
+ */
+export function createRateLimiter({ limit = {{limit}}, windowMs = {{window_ms}}, store = createMemoryStore(), now = () => performance.now() } = {}) {
+  if (!Number.isInteger(limit) || limit < 1) throw new RangeError('rate limit: limit must be an integer >= 1');
+  if (!(windowMs > 0) || !Number.isFinite(windowMs)) throw new RangeError('rate limit: windowMs must be a positive number');
+  let lastSample;
+  let elapsed = 0;
+  let lastSweep = 0;
+
+  function clock() {
+    const sample = now();
+    if (!Number.isFinite(sample)) throw new TypeError('rate limit: clock must return a finite number');
+    if (lastSample !== undefined) elapsed += Math.max(0, sample - lastSample);
+    lastSample = sample;
+    return elapsed;
+  }
+
+  function keyOf(key) {
+    if (typeof key !== 'string' && !Number.isFinite(key)) throw new TypeError('rate limit: key must be a string or finite number');
+    return String(key);
+  }
+
+  /** Timestamps of this key's allowed requests that are still inside the window, oldest first. */
+  function live(key, t) {
+    const hits = store.get(key) || [];
+    let i = 0;
+    while (i < hits.length && hits[i] <= t - windowMs) i++;
+    return i ? hits.slice(i) : hits;
+  }
+
+  return {
+    limit,
+    windowMs,
+    /**
+     * Count one request for `key`.
+     * → { allowed, limit, remaining, retryAfterMs } — retryAfterMs is 0 when allowed, else the
+     *   time until the next request from this key will be allowed.
+     */
+    check(key) {
+      const k = keyOf(key);
+      const t = clock();
+      if (store.sweep && t - lastSweep >= windowMs) {
+        lastSweep = t;
+        store.sweep((hits) => hits.length > 0 && hits[hits.length - 1] > t - windowMs);
+      }
+      const hits = live(k, t);
+      if (hits.length >= limit) {
+        store.set(k, hits); // a refused request is not counted, so hammering does not extend the wait
+        return { allowed: false, limit, remaining: 0, retryAfterMs: hits[hits.length - limit] + windowMs - t };
+      }
+      store.set(k, [...hits, t]);
+      return { allowed: true, limit, remaining: limit - hits.length - 1, retryAfterMs: 0 };
+    },
+    /** Forget a key (e.g. after a successful login). */
+    reset(key) { store.delete(keyOf(key)); },
+  };
+}
+
+/** The shared "{{name}}" limiter: {{limit}} requests per {{window_ms}} ms, per key. */
+export const limiter = createRateLimiter();

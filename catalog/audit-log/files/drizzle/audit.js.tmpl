@@ -1,0 +1,90 @@
+// Audit log for "{{table}}" — written by `abilities add audit-log --on {{table}}`.
+// This file is yours: edit it freely. `abilities upgrade` merges later package versions with your edits.
+//
+// Write {{table}} through auditedCreate / auditedUpdate / auditedDelete. Each one does the write and
+// its audit entry in one transaction: both happen or neither does.
+//
+// The schema module must export the audit table (add it once; several audited tables can share it):
+//
+//   export const {{audit_table}} = pgTable('audit_log', {
+//     id: serial('id').primaryKey(),
+//     tableName: text('table_name').notNull(),
+//     rowId: text('row_id').notNull(),
+//     action: text('action').notNull(),          // create | update | delete
+//     actor: text('actor').notNull(),
+//     at: timestamp('at', { withTimezone: true }).notNull().defaultNow(),
+//     before: jsonb('before'),
+//     after: jsonb('after'),
+//   });
+import { and, eq, getTableName, sql } from 'drizzle-orm';
+import { {{table}}, {{audit_table}} } from '{{rel:schema}}';
+
+const TABLE = getTableName({{table}});
+
+function requireActor(actor) {
+  if (actor === undefined || actor === null || actor === '') throw new Error('audit-log: an actor is required to write {{table}}');
+  return String(actor);
+}
+
+function snapshot(row) {
+  // JSONB numbers lose precision when the driver reads them back as JavaScript numbers.
+  return JSON.parse(JSON.stringify(row, (_key, value) => typeof value === 'bigint' ? String(value) : value));
+}
+
+/** Append one entry in the same transaction. Bigint values in snapshots are decimal strings. */
+export async function record(tx, { rowId, action, actor, before = null, after = null }) {
+  await tx.insert({{audit_table}}).values({
+    tableName: TABLE, rowId: String(rowId), action, actor: requireActor(actor),
+    before: snapshot(before), after: snapshot(after),
+  });
+}
+
+/** Insert one row or a batch, and record every row. Returns the same shape as the input. */
+export async function auditedCreate(db, actor, values) {
+  requireActor(actor);
+  return db.transaction(async (tx) => {
+    // abilities-ignore audited-writes-only
+    const rows = await tx.insert({{table}}).values(values).returning();
+    for (const row of rows) await record(tx, { rowId: row.id, action: 'create', actor, after: row });
+    return Array.isArray(values) ? rows : rows[0];
+  });
+}
+
+/**
+ * Update the row with this id and record it with the row before and after. `where` narrows the match
+ * (owner, tenant…). → the updated row, or null (and no entry) if nothing matched.
+ */
+export async function auditedUpdate(db, actor, id, values, where) {
+  requireActor(actor);
+  return db.transaction(async (tx) => {
+    const match = and(eq({{table}}.id, id), where == null ? undefined : sql`(${where})`);
+    const [before] = await tx.select().from({{table}}).where(match).for('update');
+    if (!before) return null;
+    if (values.id !== undefined && values.id !== before.id) throw new Error('audit-log: row ID cannot change');
+    // abilities-ignore audited-writes-only
+    const [after] = await tx.update({{table}}).set(values).where(eq({{table}}.id, id)).returning();
+    if (!after) return null;
+    if (after.id !== before.id) throw new Error('audit-log: row ID cannot change');
+    await record(tx, { rowId: id, action: 'update', actor, before, after });
+    return after;
+  });
+}
+
+/** Delete the row with this id and record it as it was. → the deleted row, or null (and no entry) if nothing matched. */
+export async function auditedDelete(db, actor, id, where) {
+  requireActor(actor);
+  return db.transaction(async (tx) => {
+    // abilities-ignore audited-writes-only
+    const [before] = await tx.delete({{table}}).where(and(eq({{table}}.id, id), where == null ? undefined : sql`(${where})`)).returning();
+    if (!before) return null;
+    await record(tx, { rowId: id, action: 'delete', actor, before });
+    return before;
+  });
+}
+
+/** The entries for one row of {{table}}, oldest first. */
+export async function history(db, rowId) {
+  return db.select().from({{audit_table}})
+    .where(and(eq({{audit_table}}.tableName, TABLE), eq({{audit_table}}.rowId, String(rowId))))
+    .orderBy({{audit_table}}.id);
+}
