@@ -85,6 +85,7 @@ export function rootHelp() {
   return [
     'ExoSkill — discover agent tools and add verified abilities to a project.',
     '', 'Usage: exoskill <command> [arguments] [options]',
+    'Run exoskill with no arguments in a terminal for a guided first ability.',
     '', 'Try it', '  exoskill list', '  exoskill show rate-limit', '  exoskill add rate-limit --on api --dry-run',
     '', 'Commands', ...Object.entries(groups).map(([group, names]) => '  ' + group.padEnd(13) + names.join(', ')),
     '', 'Help:     exoskill <command> --help  or  exoskill help <command>',

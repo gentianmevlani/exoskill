@@ -2,18 +2,24 @@
 
 ExoSkill adds reusable code and its behavior tests to your project. Preview the source, install it under a name you choose, and rerun its checks as your application changes. The same catalog also includes tools for Claude Code and Codex.
 
-## Install
+## Get started
 
-Requires Node.js 20 or later and npm.
+Install with npm on Node.js 20 or later, then open ExoSkill in a terminal.
 
 ```sh
 npm install -g exoskill
-exoskill --version
+exoskill
 ```
 
-## Try a rate limiter
+Choose **rate-limit** to try a per-key request limit, or **webhook-signature** to verify incoming webhook signatures. If your project has a Git commit and its root `package.json` sets `"type": "module"`, you can use that project or try a separate demo. Elsewhere, the walkthrough previews the ability in a temporary demo.
 
-From a JavaScript project that uses ES modules and already has a Git commit, inspect the rate limiter and preview its files.
+The preview lists component files, tests, and behaviors. At the install prompt, type `v` to read the generated source, press Enter to decline, or type `y` to install and run verification. The walkthrough prints the path to an installed demo so you can inspect it afterward.
+
+Use `exoskill --help` for command reference. Running with no arguments also prints help when input or output is piped. The walkthrough is available from version 0.1.2. Run `exoskill --version` to check your install.
+
+## Try it with commands
+
+From the root of your project, browse code abilities and preview the rate limiter under the name `api`.
 
 ```sh
 exoskill list --kind code
@@ -21,14 +27,14 @@ exoskill show rate-limit
 exoskill add rate-limit --on api --dry-run
 ```
 
-The preview shows the proposed `src/api.rate-limit.js` component and the test file. To add them and run the four behavior checks:
+The preview shows the proposed `src/api.rate-limit.js` component and lists its test file. To apply that preview, run the add command without `--dry-run`, then verify the installed ability.
 
 ```sh
 exoskill add rate-limit --on api
 exoskill verify rate-limit@api
 ```
 
-A successful run prints `PASS` for `rate-limit@api`. The checks cover requests within the limit, refusal and retry timing, recovery after the window expires, and separate budgets for different keys. Use the component in a request handler by passing it a key, such as an authenticated account ID:
+A `PASS` for `rate-limit@api` covers requests within the limit, retry timing, recovery after the window expires, and separate budgets for different keys. Use the component in a request handler by passing it a key such as an authenticated account ID.
 
 ```js
 import { limiter } from './src/api.rate-limit.js';

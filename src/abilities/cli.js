@@ -180,6 +180,10 @@ async function main() {
       const color = !Object.hasOwn(process.env, 'NO_COLOR') && process.env.TERM !== 'dumb';
       console.log(`${color ? '\x1b[0;37m' : ''}${banner}${color ? '\x1b[0m' : ''}\n`);
     }
+    if (cmd === undefined && process.stdin.isTTY && process.stdout.isTTY) {
+      const { firstRun } = await import('./first-run.js');
+      return firstRun(cwd);
+    }
     return console.log(rootHelp());
   }
   if (cmd === '--version' || cmd === '-V' || cmd === '-v') {

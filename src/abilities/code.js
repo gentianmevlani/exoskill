@@ -210,8 +210,19 @@ export function add(entry, options) {
     provided = checkComponentTargets(root, id, provided);
   }
 
-  fs.mkdirSync(path.join(dir, 'checks'), { recursive: true });
-  fs.mkdirSync(path.join(dir, 'verify'), { recursive: true });
+  const stateDir = path.dirname(dir);
+  try { fs.mkdirSync(stateDir); }
+  catch (error) {
+    if (error.code !== 'EEXIST') throw error;
+    if (!fs.lstatSync(stateDir).isDirectory()) throw new Error('.abilities must be a directory inside the project.');
+  }
+  try { fs.mkdirSync(dir); }
+  catch (error) {
+    if (error.code !== 'EEXIST') throw error;
+    throw new Error(`Install directory .abilities/${id} already exists. Inspect it or choose another scope.`);
+  }
+  fs.mkdirSync(path.join(dir, 'checks'));
+  fs.mkdirSync(path.join(dir, 'verify'));
   fs.writeFileSync(path.join(dir, 'ability.yaml'), entry.text); // pinned, byte-for-byte
   const anchors = Object.fromEntries(Object.entries(doc.anchors || {}).map(([k, a]) =>
     [k, Object.fromEntries(Object.entries(a).map(([f, v]) => [f, fill(v, params)]))]));

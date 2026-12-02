@@ -1,6 +1,6 @@
 {
   "name": "exoskill",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Find agent tools, preview code abilities, and verify their behavior in your project.",
   "directories": {
     "test": "test"

@@ -1,8 +1,19 @@
 # ExoSkill CLI guide
 
-## Start in an empty project
+## Start the walkthrough
 
-Install the CLI with `npm install -g exoskill` on Node.js 20 or later. The following example creates a new directory and records a baseline commit so ExoSkill can compare behavior before and after installation. The Git identity flags apply only to this demo commit.
+Install with `npm install -g exoskill` on Node.js 20 or later. With Git on your PATH, run `exoskill` in a terminal. From a source checkout, run `npm ci` and then `node src/abilities/cli.js`.
+
+1. Choose `1` for **rate-limit** (default) or `2` for **webhook-signature**.
+2. Choose where to try it. A Git project with a commit and `"type": "module"` in its root `package.json` can host the install. You can also choose a demo under the system temporary directory. Other projects use the demo automatically. ExoSkill sets up the demo's Git baseline without changing your Git identity.
+3. Accept the suggested scope (`api` for the rate limiter, `billing` for the webhook verifier) or enter a name. Review the component paths, test files, and behaviors in the preview.
+4. At the install prompt, type `v` to read the generated component source and return to confirmation. Type `y` to install and immediately verify the ability. Pressing Enter declines installation. If the chosen scope already has the ability installed, the walkthrough offers to verify it. An installed demo stays at the printed path after the walkthrough exits.
+
+Use `q` to quit a prompt. Use `exoskill --help` or `exoskill help add` for command reference. With no arguments and piped input or output, ExoSkill prints help and exits.
+
+## Create an example project by hand
+
+The commands below create a JavaScript project and record a baseline commit so ExoSkill can compare behavior before and after installation. The Git identity flags apply only to the demo commit.
 
 ```sh
 mkdir exoskill-demo && cd exoskill-demo
