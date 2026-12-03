@@ -18,9 +18,10 @@ test('catalog lists agent tools and code abilities', () => {
   const c = loadCatalog(shipped);
   const kinds = Object.fromEntries(c.map((e) => [e.id, e.kind]));
   assert.deepEqual(kinds, {
-    caveman: 'agent', headroom: 'agent', taste: 'agent', motion: 'agent', craft: 'agent',
-    'audit-log': 'code', 'cursor-pagination': 'code', 'idempotency-keys': 'code', 'rate-limit': 'code',
-    search: 'code', 'tenant-scope': 'code', 'undo-delete': 'code', 'webhook-signature': 'code',
+    caveman: 'agent', headroom: 'agent', taste: 'agent', motion: 'agent', craft: 'agent', a11y: 'agent', copy: 'agent',
+    'audit-log': 'code', 'cursor-pagination': 'code', 'idempotency-keys': 'code', 'input-validation': 'code',
+    'password-reset': 'code', 'rate-limit': 'code', 'retry-backoff': 'code', 'role-check': 'code',
+    search: 'code', 'tenant-scope': 'code', 'undo-delete': 'code', 'upload-limits': 'code', 'webhook-signature': 'code',
   });
   for (const e of c.filter((x) => x.kind === 'agent')) assert.ok(e.source?.startsWith('https://github.com/'), e.id);
 });

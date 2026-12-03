@@ -1,0 +1,166 @@
+// Boundary validator "{{name}}": strict types, bounded strings, unknown-key rejection, prototype-safe output.
+// Shipped by ability input-validation; this file is yours now.
+//
+//   import { createValidator, fields } from './{{name}}.input-validation.js';
+//   const validate = createValidator({ email: fields.email(), age: fields.integer({ min: 13, max: 130 }) });
+//   const r = validate.parse(req.body); // { ok: true, data } or { ok: false, issues }
+
+const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
+function isPlainObject(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+}
+
+export const fields = Object.freeze({
+  string({ min = 1, max = {{max_string_length}}, trim = false, pattern = null, optional = false } = {}) {
+    return {
+      optional,
+      check(value, path) {
+        if (typeof value !== 'string') return { ok: false, issues: [{ path, code: 'invalid-type', message: 'expected a string' }] };
+        const next = trim ? value.trim() : value;
+        if (next.length < min) return { ok: false, issues: [{ path, code: 'too-short', message: `must be at least ${min} character(s)` }] };
+        if (next.length > max) return { ok: false, issues: [{ path, code: 'too-long', message: `must be at most ${max} characters` }] };
+        if (pattern && !pattern.test(next)) return { ok: false, issues: [{ path, code: 'invalid-format', message: 'invalid format' }] };
+        return { ok: true, value: next };
+      },
+    };
+  },
+
+  email({ max = Math.min(254, {{max_string_length}}), optional = false } = {}) {
+    return {
+      optional,
+      check(value, path) {
+        if (typeof value !== 'string') return { ok: false, issues: [{ path, code: 'invalid-type', message: 'expected an email string' }] };
+        const trimmed = value.trim();
+        if (trimmed.length === 0 || trimmed.length > max || !EMAIL_RE.test(trimmed)) {
+          return { ok: false, issues: [{ path, code: 'invalid-email', message: 'expected a valid email address' }] };
+        }
+        return { ok: true, value: trimmed.toLowerCase() };
+      },
+    };
+  },
+
+  integer({ min = Number.MIN_SAFE_INTEGER, max = Number.MAX_SAFE_INTEGER, optional = false } = {}) {
+    return {
+      optional,
+      check(value, path) {
+        if (typeof value !== 'number' || !Number.isSafeInteger(value)) {
+          return { ok: false, issues: [{ path, code: 'invalid-type', message: 'expected a safe integer' }] };
+        }
+        if (value < min) return { ok: false, issues: [{ path, code: 'too-small', message: `must be >= ${min}` }] };
+        if (value > max) return { ok: false, issues: [{ path, code: 'too-large', message: `must be <= ${max}` }] };
+        return { ok: true, value };
+      },
+    };
+  },
+
+  number({ min = -Infinity, max = Infinity, optional = false } = {}) {
+    return {
+      optional,
+      check(value, path) {
+        if (typeof value !== 'number' || !Number.isFinite(value)) {
+          return { ok: false, issues: [{ path, code: 'invalid-type', message: 'expected a finite number' }] };
+        }
+        if (value < min) return { ok: false, issues: [{ path, code: 'too-small', message: `must be >= ${min}` }] };
+        if (value > max) return { ok: false, issues: [{ path, code: 'too-large', message: `must be <= ${max}` }] };
+        return { ok: true, value };
+      },
+    };
+  },
+
+  boolean({ optional = false } = {}) {
+    return {
+      optional,
+      check(value, path) {
+        if (typeof value !== 'boolean') return { ok: false, issues: [{ path, code: 'invalid-type', message: 'expected a boolean' }] };
+        return { ok: true, value };
+      },
+    };
+  },
+
+  enumOf(values, { optional = false } = {}) {
+    if (!Array.isArray(values) || values.length === 0) throw new TypeError('input-validation: enumOf requires a non-empty array');
+    const allowed = new Set(values);
+    return {
+      optional,
+      check(value, path) {
+        if (!allowed.has(value)) return { ok: false, issues: [{ path, code: 'invalid-enum', message: 'unexpected value' }] };
+        return { ok: true, value };
+      },
+    };
+  },
+});
+
+/**
+ * @param {Record<string, { optional?: boolean, check: (v: unknown, path: string) => any }>} shape
+ * @param {object} [o]
+ * @param {'reject' | 'strip'} [o.unknown]       how undeclared keys are handled (default: 'reject')
+ * @param {number} [o.maxStringLength]           default string cap exposed on validator metadata
+ */
+export function createValidator(shape, { unknown = 'reject', maxStringLength = {{max_string_length}} } = {}) {
+  if (!isPlainObject(shape)) throw new TypeError('input-validation: shape must be a plain object of field rules');
+  if (unknown !== 'reject' && unknown !== 'strip') throw new TypeError('input-validation: unknown must be "reject" or "strip"');
+  if (!Number.isInteger(maxStringLength) || maxStringLength < 1) {
+    throw new RangeError('input-validation: maxStringLength must be a positive integer');
+  }
+
+  const schemaKeys = Object.keys(shape).filter((k) => !FORBIDDEN_KEYS.has(k));
+  for (const key of schemaKeys) {
+    if (!shape[key] || typeof shape[key].check !== 'function') {
+      throw new TypeError(`input-validation: shape["${key}"] must be a field rule`);
+    }
+  }
+
+  return {
+    maxStringLength,
+    unknown,
+    parse(input) {
+      if (!isPlainObject(input)) {
+        return { ok: false, issues: [{ path: '$', code: 'invalid-root', message: 'expected a JSON object' }] };
+      }
+      const issues = [];
+      const out = {};
+
+      for (const key of Object.getOwnPropertyNames(input)) {
+        if (FORBIDDEN_KEYS.has(key)) {
+          if (unknown === 'reject') {
+            issues.push({ path: key, code: 'forbidden-key', message: `forbidden key "${key}"` });
+          }
+          continue;
+        }
+        if (!Object.hasOwn(shape, key)) {
+          if (unknown === 'reject') {
+            issues.push({ path: key, code: 'unknown-key', message: `unexpected field "${key}"` });
+          }
+        }
+      }
+
+      for (const key of schemaKeys) {
+        const rule = shape[key];
+        const present = Object.hasOwn(input, key) && input[key] !== undefined;
+        if (!present) {
+          if (!rule.optional) {
+            issues.push({ path: key, code: 'required', message: `"${key}" is required` });
+          }
+          continue;
+        }
+        const checked = rule.check(input[key], key);
+        if (!checked.ok) {
+          issues.push(...checked.issues);
+        } else {
+          Object.defineProperty(out, key, {
+            value: checked.value,
+            enumerable: true,
+            writable: true,
+            configurable: true,
+          });
+        }
+      }
+
+      return issues.length > 0 ? { ok: false, issues } : { ok: true, data: out };
+    },
+  };
+}

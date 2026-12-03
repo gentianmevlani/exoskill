@@ -1,0 +1,12 @@
+ability: a11y
+kind: agent
+summary: WCAG 2.2 AA accessibility audit and build skill (semantic HTML, keyboard and focus order, contrast, target sizes, forms, live regions).
+tags: [accessibility, frontend, review]
+source: https://github.com/Ship-gate/exoskill
+detect:
+  claude: [{ skill: a11y }, { skill: a11y-debugging }]
+  codex: [{ skill: a11y }, { skill: a11y-debugging }]
+install:
+  any:
+    - npx -y skills add https://github.com/Ship-gate/exoskill --skill a11y
+notes: Merges the owner's a11y-debugging workflow and WCAG 2.2 AA checklist; see skills/a11y/NOTICE.md.

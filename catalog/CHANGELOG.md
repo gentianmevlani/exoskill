@@ -54,4 +54,29 @@ Hashes are sha256 of each package's `ability.yaml` (the file installs pin byte-f
 | 0.1.1 | ddae62b2606f7bc1d482bf3d2c46d5a92a8bc0fb32f75e4c711b33620429a73a | 2026-11-24 | Rejects invalid replay options and tests the entire digest. |
 | 0.1.0 | d010a816c6f0b7fd04fd73dac169229d7d1e7f8657c43ae09b32da3444789f7a | 2026-11-24 | First version. Any stack. Component `verifyWebhook` / `signWebhook` (HMAC-SHA256, timestamp tolerance, never throws). Invariant `constant-time-compare`. |
 
+## role-check
+| Version | ability.yaml sha256 | Date | Change |
+|---|---|---|---|
+| 0.1.0 | fec4fea227cbe6eb0f4df5038b09fe7f84fe52b9a47711c1748213025ac67f04 | 2026-12-03 | First version. Any stack. Component `createRoleGuard` / `guard` (default-deny action → roles policy, 401/403 status, prototype-safe lookups). Invariant `no-boolean-admin-flag`. |
+
+## password-reset
+| Version | ability.yaml sha256 | Date | Change |
+|---|---|---|---|
+| 0.1.0 | 2e3df91f9106ee29d693c6a58318d4a66d35fb131b9d43103dc33a7fc57a4b79 | 2026-12-03 | First version. Any stack. Component `createPasswordReset` / `passwordReset` (single-use tokens, monotonic TTL, SHA-256 digest at rest). Invariant `constant-time-digest-compare`. |
+
+## input-validation
+| Version | ability.yaml sha256 | Date | Change |
+|---|---|---|---|
+| 0.1.0 | 4c7cdd28d8bc72bef8efdf7a915b72ba6a16eb9d09175eef437e7a517cd34e07 | 2026-12-03 | First version. Any stack. Component `createValidator` / `fields` (strict types, bounded strings, unknown-key rejection/strip, prototype-pollution protection). Invariant `no-dynamic-code-eval`. |
+
+## upload-limits
+| Version | ability.yaml sha256 | Date | Change |
+|---|---|---|---|
+| 0.1.0 | b3e06d8e014b51ce91f190fcedf109a11626b1db6750fd92a0c99517dfc80c38 | 2026-12-03 | First version. Any stack. Component `createUploadPolicy` / `uploadPolicy` (magic-byte MIME verification, byte cap, safe basename check). No invariants. |
+
+## retry-backoff
+| Version | ability.yaml sha256 | Date | Change |
+|---|---|---|---|
+| 0.1.0 | f2e26bfefc7d037480a042b4dd2a4fc4b8c31dcc3219811797b8b25c0637ecf3 | 2026-12-03 | First version. Any stack. Component `createRetryPolicy` / `retryPolicy` (bounded exponential backoff with jitter, transient-only retry, preserved idempotency key). No invariants. |
+
 Rule from now on: any change to a package's ability.yaml, checks or templates bumps its version and adds a row here.

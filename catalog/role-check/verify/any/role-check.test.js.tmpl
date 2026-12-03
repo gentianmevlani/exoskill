@@ -1,0 +1,85 @@
+// Behavior tests for ability role-check "{{name}}". Generated from a package template.
+// Test names start with the behavior id; `abilities verify` maps results back to the contract.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+const load = () => import(pathToFileURL(path.resolve(process.cwd(), '{{component}}')).href);
+
+test('admin-allowed: an authenticated caller with a permitted role is allowed', async () => {
+  const { createRoleGuard, guard } = await load();
+  assert.equal(typeof createRoleGuard, 'function', '{{component}} must export createRoleGuard()');
+  assert.equal(guard.adminRole, '{{admin_role}}');
+
+  const del = guard.check({ id: 'u_1', role: '{{admin_role}}' }, 'delete');
+  assert.equal(del.allowed, true);
+  assert.equal(del.status, 200);
+  assert.equal(del.role, '{{admin_role}}');
+
+  const multi = guard.enforce({ id: 'u_2', roles: ['viewer', '{{admin_role}}'] }, 'delete');
+  assert.equal(multi.allowed, true);
+  assert.equal(guard.check({ id: 'u_3', role: 'editor' }, 'write').allowed, true);
+  assert.equal(guard.check({ id: 'u_4', role: 'viewer' }, 'read').allowed, true);
+});
+
+test('non-admin-refused: an authenticated caller without a permitted role is refused with 403', async () => {
+  const { createRoleGuard, RoleAuthError } = await load();
+  const g = createRoleGuard();
+  assert.equal(g.check({ id: 'u_1', role: '{{admin_role}}' }, 'delete').allowed, true);
+
+  for (const role of ['viewer', 'editor', 'guest']) {
+    const r = g.check({ id: 'u_2', role }, 'delete');
+    assert.equal(r.allowed, false, `role ${role} must not delete`);
+    assert.equal(r.status, 403);
+    assert.equal(r.reason, 'insufficient-role');
+    assert.deepEqual(r.requiredRoles, ['{{admin_role}}']);
+  }
+  assert.equal(g.check({ id: 'u_3', role: 'viewer' }, 'write').allowed, false);
+  assert.throws(
+    () => g.enforce({ id: 'u_2', role: 'viewer' }, 'delete'),
+    (err) => err instanceof RoleAuthError && err.status === 403 && err.reason === 'insufficient-role',
+  );
+});
+
+test('unauthenticated-refused: missing callers, missing ids/roles, and Object.prototype names are refused with 401', async () => {
+  const { createRoleGuard } = await load();
+  const g = createRoleGuard();
+  assert.equal(g.check({ id: 'u_1', role: '{{admin_role}}' }, 'delete').allowed, true);
+
+  for (const caller of [
+    null,
+    undefined,
+    {},
+    { id: '', role: '{{admin_role}}' },
+    { id: '   ', role: '{{admin_role}}' },
+    { id: 'u_1' },
+    { id: 'u_1', role: '' },
+    { id: 'u_1', roles: [] },
+    { id: 'u_1', role: ' {{admin_role}} ' },
+  ]) {
+    const r = g.check(caller, 'delete');
+    assert.equal(r.allowed, false);
+    assert.equal(r.status, 401);
+    assert.equal(r.reason, 'unauthenticated');
+  }
+  assert.equal(g.check({ id: 'u_1', role: 'toString' }, 'toString').allowed, false);
+  assert.equal(g.check({ id: 'u_1', role: 'constructor' }, 'constructor').allowed, false);
+});
+
+test('unknown-action-denied: undeclared actions are denied by default even for {{admin_role}}', async () => {
+  const { createRoleGuard } = await load();
+  const g = createRoleGuard({
+    policy: {
+      archive: ['{{admin_role}}'],
+    },
+  });
+  assert.equal(g.check({ id: 'u_1', role: '{{admin_role}}' }, 'archive').allowed, true);
+
+  for (const action of ['purge', 'delete', '', 'constructor', '__proto__', null, undefined]) {
+    const r = g.check({ id: 'u_1', role: '{{admin_role}}' }, action);
+    assert.equal(r.allowed, false, `undeclared action ${String(action)} must be denied`);
+    assert.equal(r.status, 403);
+    assert.equal(r.reason, 'unknown-action');
+  }
+});

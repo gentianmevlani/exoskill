@@ -1,0 +1,17 @@
+skill: "ability:input-validation@{{name}}"
+checks:
+  - id: no-dynamic-code-eval
+    invariant: no-dynamic-code-eval
+    language: tsx
+    files: ["{{component}}"]
+    severity: error
+    message: "Validators must not compile or check untrusted input with eval() or new Function()."
+    rule:
+      any:
+        - { kind: call_expression, pattern: eval($$$) }
+        - { kind: new_expression, pattern: new Function($$$) }
+    examples:
+      bad: |
+        const fn = new Function('x', 'return Boolean(x)');
+      good: |
+        const ok = typeof value === 'string' && value.length <= max;

@@ -19,6 +19,14 @@ const SUPER = {
     sources: [['high-end-visual-design', 'MIT'], ['design-taste-frontend', 'owner'], ['frontend-ui-engineering', 'MIT']],
     licenses: ['taste-skill-MIT.txt', 'agent-skills-MIT.txt'],
   },
+  a11y: {
+    sources: [['a11y-debugging', 'owner'], ['wcag-2.2-aa-checklist', 'owner']],
+    licenses: [],
+  },
+  copy: {
+    sources: [['humanizer', 'owner'], ['product-ui-copy', 'owner']],
+    licenses: [],
+  },
 };
 const skillDir = (name) => path.join(PKG_ROOT, 'skills', name);
 

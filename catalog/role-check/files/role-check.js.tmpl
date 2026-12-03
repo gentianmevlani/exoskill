@@ -1,0 +1,90 @@
+// Role guard "{{name}}": default-deny RBAC over an explicit action → roles policy.
+// Shipped by ability role-check; this file is yours now.
+//
+//   import { guard } from './{{name}}.role-check.js';
+//   const r = guard.check(req.user, 'delete');
+//   if (!r.allowed) return res.status(r.status).json({ error: r.reason, requiredRoles: r.requiredRoles });
+
+export class RoleAuthError extends Error {
+  constructor({ status, reason, requiredRoles }) {
+    super(`role-check: ${reason}`);
+    this.name = 'RoleAuthError';
+    this.status = status;
+    this.reason = reason;
+    this.requiredRoles = requiredRoles;
+  }
+}
+
+function validToken(value) {
+  return typeof value === 'string' && value.trim().length > 0 && value.trim() === value;
+}
+
+function extractRoles(actor) {
+  if (!actor || typeof actor !== 'object' || Array.isArray(actor)) return null;
+  const id = actor.id;
+  const hasId = (typeof id === 'string' && id.trim().length > 0) || (typeof id === 'number' && Number.isFinite(id));
+  if (!hasId) return null;
+  if (validToken(actor.role)) return [actor.role];
+  if (Array.isArray(actor.roles) && actor.roles.length > 0 && actor.roles.every(validToken)) {
+    return [...actor.roles];
+  }
+  return null;
+}
+
+/**
+ * @param {object} [o]
+ * @param {string} [o.adminRole]             role permitted for destructive actions in the default policy
+ * @param {Record<string, string[]>} [o.policy] explicit map of action name → permitted role names
+ */
+export function createRoleGuard({ adminRole = '{{admin_role}}', policy } = {}) {
+  if (!validToken(adminRole)) throw new TypeError('role-check: adminRole must be a non-empty string without outer whitespace');
+  const source = policy ?? {
+    read: ['viewer', 'editor', adminRole],
+    write: ['editor', adminRole],
+    delete: [adminRole],
+  };
+  if (!source || typeof source !== 'object' || Array.isArray(source)) {
+    throw new TypeError('role-check: policy must be an action → roles object');
+  }
+  const rules = Object.create(null);
+  for (const [action, roles] of Object.entries(source)) {
+    if (!validToken(action)) throw new TypeError(`role-check: invalid action name "${action}"`);
+    if (!Array.isArray(roles) || roles.length === 0 || !roles.every(validToken)) {
+      throw new TypeError(`role-check: policy["${action}"] must be a non-empty array of role names`);
+    }
+    rules[action] = Object.freeze([...new Set(roles)]);
+  }
+
+  function check(actor, action) {
+    const knownAction = typeof action === 'string' && Object.hasOwn(rules, action);
+    const requiredRoles = knownAction ? [...rules[action]] : [];
+    const callerRoles = extractRoles(actor);
+    if (!callerRoles) {
+      return { allowed: false, status: 401, reason: 'unauthenticated', requiredRoles };
+    }
+    if (!knownAction) {
+      return { allowed: false, status: 403, reason: 'unknown-action', requiredRoles: [] };
+    }
+    const allowedRoles = rules[action];
+    const matched = callerRoles.find((role) => allowedRoles.includes(role));
+    if (!matched) {
+      return { allowed: false, status: 403, reason: 'insufficient-role', requiredRoles };
+    }
+    return { allowed: true, status: 200, role: matched, requiredRoles };
+  }
+
+  return {
+    adminRole,
+    actions: Object.freeze(Object.keys(rules)),
+    check,
+    /** Throws RoleAuthError (status 401 or 403) when the caller is not permitted. */
+    enforce(actor, action) {
+      const result = check(actor, action);
+      if (!result.allowed) throw new RoleAuthError(result);
+      return result;
+    },
+  };
+}
+
+/** The shared "{{name}}" guard: delete requires "{{admin_role}}". */
+export const guard = createRoleGuard();

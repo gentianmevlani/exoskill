@@ -1,0 +1,12 @@
+ability: copy
+kind: agent
+summary: Product and UI copywriting skill (action verbs on controls, concrete headings, three-part errors, empty states, honest claims, zero AI puffery).
+tags: [copy, frontend, ux]
+source: https://github.com/Ship-gate/exoskill
+detect:
+  claude: [{ skill: copy }]
+  codex: [{ skill: copy }]
+install:
+  any:
+    - npx -y skills add https://github.com/Ship-gate/exoskill --skill copy
+notes: Merges the owner's humanizer writing rules and product-ui-copy checklist; see skills/copy/NOTICE.md.

@@ -1,0 +1,30 @@
+ability: retry-backoff
+version: 0.1.0
+kind: code
+summary: Retries transient outbound failures with bounded exponential backoff, jitter, and a stable idempotency key across attempts.
+tags: [api, reliability, resilience]
+params:
+  name:          { required: true, describe: "short name of the outbound client, e.g. billing or webhooks" }
+  component:     { default: "src/{{name}}.retry-backoff.js", describe: "where the shipped retry policy is written" }
+  max_attempts:  { default: 4, describe: "maximum total attempts including the initial call" }
+  base_delay_ms: { default: 200, describe: "initial backoff delay in milliseconds" }
+  max_delay_ms:  { default: 5000, describe: "upper bound on backoff delay in milliseconds" }
+behaviors:
+  - id: retries-transient-until-success
+    kind: adds
+    says: "Transient failures (5xx, 429, 408, network errors, or retryable: true) are retried with bounded exponential backoff and jitter until an attempt succeeds."
+  - id: preserves-idempotency-key
+    kind: adds
+    says: Every attempt of one call receives the exact same non-empty idempotencyKey, while separate calls generate distinct keys unless supplied.
+  - id: no-retry-on-permanent-error
+    kind: adds
+    says: "Non-retryable client errors (such as 400, 401, 403, 404, 422, or retryable: false) fail on the first attempt without sleeping or retrying."
+  - id: stops-at-max-attempts
+    kind: adds
+    says: Retrying stops after {{max_attempts}} attempts (or immediately when an AbortSignal is aborted) and rethrows the error.
+invariants: []
+anchors:
+  retry: { kind: symbol, name: createRetryPolicy, file: "{{component}}" }
+provides:
+  any:
+    - { from: files/retry-backoff.js.tmpl, to: "{{component}}" }

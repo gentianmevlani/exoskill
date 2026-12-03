@@ -1,0 +1,16 @@
+skill: "ability:role-check@{{name}}"
+checks:
+  - id: no-boolean-admin-flag
+    invariant: no-boolean-admin-flag
+    language: tsx
+    files: ["{{component}}"]
+    severity: error
+    message: "Authorization trusts a boolean admin flag on the caller instead of checking the declared role policy."
+    rule:
+      kind: member_expression
+      regex: "\\.(isAdmin|isSuperuser|isRoot)\\b"
+    examples:
+      bad: |
+        if (actor.isAdmin) return { allowed: true };
+      good: |
+        if (allowedRoles.includes(role)) return { allowed: true };

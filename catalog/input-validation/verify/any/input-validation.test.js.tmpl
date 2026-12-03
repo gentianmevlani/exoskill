@@ -1,0 +1,89 @@
+// Behavior tests for ability input-validation "{{name}}". Generated from a package template.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+const load = () => import(pathToFileURL(path.resolve(process.cwd(), '{{component}}')).href);
+
+test('valid-input-passes: matching plain objects pass and return clean validated data', async () => {
+  const { createValidator, fields } = await load();
+  assert.equal(typeof createValidator, 'function', '{{component}} must export createValidator()');
+  const v = createValidator({
+    name: fields.string({ trim: true }),
+    email: fields.email(),
+    seats: fields.integer({ min: 1, max: 500 }),
+    plan: fields.enumOf(['starter', 'pro']),
+    newsletter: fields.boolean({ optional: true }),
+  });
+  assert.equal(v.maxStringLength, {{max_string_length}});
+
+  const r = v.parse({ name: '  Ada Lovelace  ', email: 'ADA@Example.com', seats: 12, plan: 'pro' });
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.data, { name: 'Ada Lovelace', email: 'ada@example.com', seats: 12, plan: 'pro' });
+});
+
+test('type-and-bounds-enforced: wrong types, coerced strings, oversize text, and bad bounds fail cleanly', async () => {
+  const { createValidator, fields } = await load();
+  const v = createValidator({
+    title: fields.string({ min: 2 }),
+    email: fields.email(),
+    count: fields.integer({ min: 1, max: 10 }),
+    active: fields.boolean(),
+  });
+  assert.equal(v.parse({ title: 'ok', email: 'a@b.co', count: 5, active: true }).ok, true);
+
+  for (const nonObject of [null, undefined, 'string', 42, [], new Date()]) {
+    const rootErr = v.parse(nonObject);
+    assert.equal(rootErr.ok, false);
+    assert.equal(rootErr.issues[0].code, 'invalid-root');
+  }
+
+  // Stringified numbers/booleans, oversize strings (> {{max_string_length}}), and out-of-bounds integers must fail.
+  const bad = v.parse({
+    title: 'x'.repeat({{max_string_length}} + 1),
+    email: 'not-an-email',
+    count: '5',
+    active: 'true',
+  });
+  assert.equal(bad.ok, false);
+  assert.deepEqual(bad.issues.map((i) => i.path).sort(), ['active', 'count', 'email', 'title']);
+
+  const missing = v.parse({});
+  assert.equal(missing.ok, false);
+  assert.equal(missing.issues.length, 4);
+});
+
+test('unknown-keys-rejected: unexpected properties are rejected by default or stripped when opted in', async () => {
+  const { createValidator, fields } = await load();
+  const shape = { name: fields.string() };
+  const strict = createValidator(shape);
+  assert.equal(strict.parse({ name: 'ok' }).ok, true);
+
+  const rejected = strict.parse({ name: 'ok', role: 'admin' });
+  assert.equal(rejected.ok, false);
+  assert.ok(rejected.issues.some((i) => i.path === 'role' && i.code === 'unknown-key'));
+
+  const stripping = createValidator(shape, { unknown: 'strip' });
+  const stripped = stripping.parse({ name: 'ok', role: 'admin' });
+  assert.equal(stripped.ok, true);
+  assert.deepEqual(stripped.data, { name: 'ok' });
+  assert.equal('role' in stripped.data, false);
+});
+
+test('prototype-pollution-blocked: __proto__, constructor, and prototype payloads never pollute', async () => {
+  const { createValidator, fields } = await load();
+  const strict = createValidator({ name: fields.string() });
+  const stripping = createValidator({ name: fields.string() }, { unknown: 'strip' });
+
+  const poisoned = JSON.parse('{"name":"ok","__proto__":{"polluted":true},"constructor":{"prototype":{"polluted":true}}}');
+  const r1 = strict.parse(poisoned);
+  assert.equal(r1.ok, false);
+  assert.equal(({}).polluted, undefined);
+
+  const r2 = stripping.parse(poisoned);
+  assert.equal(r2.ok, true);
+  assert.equal(({}).polluted, undefined);
+  assert.equal(r2.data.polluted, undefined);
+  assert.equal(Object.hasOwn(r2.data, '__proto__'), false);
+});

@@ -1,0 +1,30 @@
+ability: role-check
+version: 0.1.0
+kind: code
+summary: Role-based access guard with an explicit action policy; unauthenticated callers and callers without a permitted role are refused.
+tags: [auth, security]
+params:
+  name:       { required: true, describe: "short name of the protected resource or module, e.g. projects or admin" }
+  component:  { default: "src/{{name}}.role-check.js", describe: "where the shipped role guard is written" }
+  admin_role: { default: "admin", describe: "role allowed to run destructive actions such as delete" }
+behaviors:
+  - id: admin-allowed
+    kind: adds
+    says: An authenticated caller whose role is listed for the action (such as {{admin_role}} on delete) is allowed.
+  - id: non-admin-refused
+    kind: adds
+    says: An authenticated caller whose role is not listed for the action is refused with 403 and the roles that would be accepted.
+  - id: unauthenticated-refused
+    kind: adds
+    says: A missing caller or one without a non-empty id and role is refused with 401; Object.prototype names never match a role or action.
+  - id: unknown-action-denied
+    kind: adds
+    says: Any action not explicitly declared in the policy is denied by default, even for {{admin_role}}.
+invariants:
+  - id: no-boolean-admin-flag
+    says: "In {{component}}, authorization checks an explicit role list rather than trusting a boolean isAdmin/isSuperuser/isRoot property on the caller."
+anchors:
+  guard: { kind: symbol, name: createRoleGuard, file: "{{component}}" }
+provides:
+  any:
+    - { from: files/role-check.js.tmpl, to: "{{component}}" }

@@ -1,0 +1,28 @@
+ability: upload-limits
+version: 0.1.0
+kind: code
+summary: Validates uploaded files by magic bytes, byte limit, and safe filename before storage.
+tags: [files, security, api]
+params:
+  name:      { required: true, describe: "short name of the upload surface, e.g. avatars or documents" }
+  component: { default: "src/{{name}}.upload-limits.js", describe: "where the shipped upload policy is written" }
+  max_bytes: { default: 5242880, describe: "maximum upload size in bytes (default 5 MiB)" }
+behaviors:
+  - id: valid-upload-accepted
+    kind: adds
+    says: A non-empty file within {{max_bytes}} bytes whose magic bytes and extension match an allowed MIME type is accepted with its detected type and safe filename.
+  - id: oversize-and-empty-refused
+    kind: adds
+    says: Empty (0-byte) uploads and uploads larger than {{max_bytes}} bytes (or configured maxBytes) are refused before storage.
+  - id: spoofed-mime-refused
+    kind: adds
+    says: Uploads whose magic bytes do not match an allowed type, or disagree with their declared MIME type or file extension, are refused.
+  - id: unsafe-filename-refused
+    kind: adds
+    says: Filenames containing path separators, .. segments, null bytes, control characters, or leading dots are refused.
+invariants: []
+anchors:
+  policy: { kind: symbol, name: createUploadPolicy, file: "{{component}}" }
+provides:
+  any:
+    - { from: files/upload-limits.js.tmpl, to: "{{component}}" }

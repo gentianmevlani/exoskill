@@ -1,0 +1,113 @@
+// Behavior tests for ability retry-backoff "{{name}}". Generated from a package template.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+const load = () => import(pathToFileURL(path.resolve(process.cwd(), '{{component}}')).href);
+
+const httpErr = (status, extra = {}) => Object.assign(new Error(`HTTP ${status}`), { status, ...extra });
+
+test('retries-transient-until-success: retries 5xx/429/network errors with bounded jittered backoff', async () => {
+  const { createRetryPolicy, retryPolicy } = await load();
+  assert.equal(typeof createRetryPolicy, 'function', '{{component}} must export createRetryPolicy()');
+  assert.equal(retryPolicy.maxAttempts, {{max_attempts}});
+  assert.equal(retryPolicy.baseDelayMs, {{base_delay_ms}});
+  assert.equal(retryPolicy.maxDelayMs, {{max_delay_ms}});
+
+  const sleeps = [];
+  let rngCalls = 0;
+  const rngValues = [0.0, 1.0, 0.5];
+  const policy = createRetryPolicy({
+    maxAttempts: 4,
+    baseDelayMs: 100,
+    maxDelayMs: 350,
+    random: () => rngValues[rngCalls++ % rngValues.length],
+    sleep: async (ms) => { sleeps.push(ms); },
+  });
+
+  let calls = 0;
+  const out = await policy.run(async ({ attempt }) => {
+    calls++;
+    if (attempt === 1) throw httpErr(503);
+    if (attempt === 2) throw Object.assign(new Error('socket reset'), { code: 'ECONNRESET' });
+    if (attempt === 3) throw httpErr(429, { retryAfterMs: 900 }); // clamped to maxDelayMs (350)
+    return { ok: true, attempt };
+  });
+
+  assert.deepEqual(out, { ok: true, attempt: 4 });
+  assert.equal(calls, 4);
+  // Attempt 1: 100 * 0.5 = 50; Attempt 2: 200 * 1.0 = 200; Attempt 3: retryAfterMs 900 clamped to 350
+  assert.deepEqual(sleeps, [50, 200, 350]);
+});
+
+test('preserves-idempotency-key: all attempts of one call share one key and separate calls get distinct keys', async () => {
+  const { createRetryPolicy } = await load();
+  const policy = createRetryPolicy({ maxAttempts: 3, baseDelayMs: 10, maxDelayMs: 50, sleep: async () => {} });
+
+  const firstKeys = [];
+  await policy.run(async ({ attempt, idempotencyKey }) => {
+    firstKeys.push(idempotencyKey);
+    if (attempt < 3) throw httpErr(502);
+    return 'done';
+  });
+  assert.equal(firstKeys.length, 3);
+  assert.ok(typeof firstKeys[0] === 'string' && firstKeys[0].length >= 16);
+  assert.equal(new Set(firstKeys).size, 1, 'all attempts must receive the exact same idempotencyKey');
+
+  let secondKey = null;
+  await policy.run(async ({ idempotencyKey }) => { secondKey = idempotencyKey; });
+  assert.notEqual(secondKey, firstKeys[0], 'separate calls must generate distinct keys');
+
+  let customKey = null;
+  await policy.run(async ({ idempotencyKey }) => { customKey = idempotencyKey; }, { idempotencyKey: 'idem_fixed_1' });
+  assert.equal(customKey, 'idem_fixed_1');
+});
+
+test('no-retry-on-permanent-error: 4xx client errors fail on attempt 1 without sleeping', async () => {
+  const { createRetryPolicy } = await load();
+  const sleeps = [];
+  const policy = createRetryPolicy({
+    maxAttempts: 4,
+    baseDelayMs: 50,
+    maxDelayMs: 500,
+    sleep: async (ms) => { sleeps.push(ms); },
+  });
+
+  for (const status of [400, 401, 403, 404, 409, 422]) {
+    let attempts = 0;
+    await assert.rejects(
+      () => policy.run(async () => { attempts++; throw httpErr(status); }),
+      (err) => err.status === status,
+    );
+    assert.equal(attempts, 1, `status ${status} must not be retried`);
+  }
+  assert.deepEqual(sleeps, []);
+});
+
+test('stops-at-max-attempts: stops after maxAttempts and honors AbortSignal', async () => {
+  const { createRetryPolicy } = await load();
+  const sleeps = [];
+  const policy = createRetryPolicy({
+    maxAttempts: 3,
+    baseDelayMs: 25,
+    maxDelayMs: 250,
+    sleep: async (ms) => { sleeps.push(ms); },
+  });
+
+  let attempts = 0;
+  await assert.rejects(
+    () => policy.run(async () => { attempts++; throw httpErr(500); }),
+    (err) => err.status === 500,
+  );
+  assert.equal(attempts, 3);
+  assert.equal(sleeps.length, 2);
+
+  const ac = new AbortController();
+  ac.abort();
+  let abortedAttempts = 0;
+  await assert.rejects(
+    () => policy.run(async () => { abortedAttempts++; return 'ok'; }, { signal: ac.signal }),
+  );
+  assert.equal(abortedAttempts, 0);
+});

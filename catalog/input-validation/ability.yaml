@@ -1,0 +1,30 @@
+ability: input-validation
+version: 0.1.0
+kind: code
+summary: Strict boundary schema validator that rejects or strips unknown keys, blocks prototype pollution, and reports field-level issues.
+tags: [api, security, validation]
+params:
+  name:              { required: true, describe: "short name of the boundary or payload, e.g. signup or checkout" }
+  component:         { default: "src/{{name}}.input-validation.js", describe: "where the shipped validator is written" }
+  max_string_length: { default: 1000, describe: "default maximum character length for string fields" }
+behaviors:
+  - id: valid-input-passes
+    kind: adds
+    says: A plain object whose fields match every rule in the schema passes and returns a clean validated object.
+  - id: type-and-bounds-enforced
+    kind: adds
+    says: Missing required fields, wrong types (with no coercion from strings), out-of-range numbers, invalid emails, and oversize strings fail with field-level issues and never throw.
+  - id: unknown-keys-rejected
+    kind: adds
+    says: Unexpected keys are rejected by default (or omitted when unknown is "strip"), so unvalidated properties never pass through.
+  - id: prototype-pollution-blocked
+    kind: adds
+    says: Inputs containing __proto__, constructor, or prototype keys never pollute Object.prototype or the validated output.
+invariants:
+  - id: no-dynamic-code-eval
+    says: "In {{component}}, schemas and inputs are never evaluated with eval() or new Function()."
+anchors:
+  validator: { kind: symbol, name: createValidator, file: "{{component}}" }
+provides:
+  any:
+    - { from: files/input-validation.js.tmpl, to: "{{component}}" }

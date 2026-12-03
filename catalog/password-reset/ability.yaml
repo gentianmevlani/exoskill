@@ -1,0 +1,30 @@
+ability: password-reset
+version: 0.1.0
+kind: code
+summary: Single-use, time-limited password-reset tokens stored only as SHA-256 digests and compared in constant time.
+tags: [auth, security]
+params:
+  name:      { required: true, describe: "short name of the auth flow, e.g. auth or account" }
+  component: { default: "src/{{name}}.password-reset.js", describe: "where the shipped reset manager is written" }
+  ttl_ms:    { default: 900000, describe: "reset token lifetime in milliseconds (default 15 minutes)" }
+behaviors:
+  - id: valid-token-consumes
+    kind: adds
+    says: A freshly issued token consumes once before expiry and returns the user id it was issued for.
+  - id: single-use
+    kind: adds
+    says: Consuming a token a second time is refused, and issuing a new token for the same user invalidates their earlier unused token.
+  - id: expires-after-ttl
+    kind: adds
+    says: A token presented at or after {{ttl_ms}} ms (or configured ttlMs) is refused, and backward clock jumps do not extend its lifetime.
+  - id: hashed-at-rest
+    kind: adds
+    says: Only SHA-256 digests are stored (never the raw token or secret), and empty, malformed, or wrong tokens are refused without throwing.
+invariants:
+  - id: constant-time-digest-compare
+    says: "In {{component}}, token digests are never compared with ==, ===, != or !==; comparison goes through crypto.timingSafeEqual."
+anchors:
+  reset: { kind: symbol, name: createPasswordReset, file: "{{component}}" }
+provides:
+  any:
+    - { from: files/password-reset.js.tmpl, to: "{{component}}" }

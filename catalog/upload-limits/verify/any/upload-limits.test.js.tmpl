@@ -1,0 +1,98 @@
+// Behavior tests for ability upload-limits "{{name}}". Generated from a package template.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+const load = () => import(pathToFileURL(path.resolve(process.cwd(), '{{component}}')).href);
+
+const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d]);
+const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
+const PDF = Buffer.from('%PDF-1.7\n1 0 obj\n', 'utf8');
+
+test('valid-upload-accepted: allowed magic bytes, matching extension, and size within cap pass', async () => {
+  const { createUploadPolicy, uploadPolicy } = await load();
+  assert.equal(typeof createUploadPolicy, 'function', '{{component}} must export createUploadPolicy()');
+  assert.equal(uploadPolicy.maxBytes, {{max_bytes}});
+
+  const png = uploadPolicy.check({ filename: 'avatar_01.png', bytes: PNG, declaredType: 'image/png' });
+  assert.deepEqual(png, { ok: true, mime: 'image/png', size: PNG.byteLength, filename: 'avatar_01.png' });
+
+  const jpg = uploadPolicy.check({ filename: 'photo.jpeg', bytes: JPEG });
+  assert.equal(jpg.ok, true);
+  assert.equal(jpg.mime, 'image/jpeg');
+
+  const pdf = uploadPolicy.check({ filename: 'invoice-2026.pdf', bytes: PDF, declaredType: 'application/pdf; charset=binary' });
+  assert.equal(pdf.ok, true);
+  assert.equal(pdf.mime, 'application/pdf');
+});
+
+test('oversize-and-empty-refused: empty buffers and files over maxBytes are refused', async () => {
+  const { createUploadPolicy } = await load();
+  const policy = createUploadPolicy({ maxBytes: 32 });
+
+  assert.equal(policy.check({ filename: 'ok.png', bytes: PNG }).ok, true);
+
+  const empty = policy.check({ filename: 'empty.png', bytes: Buffer.alloc(0) });
+  assert.equal(empty.ok, false);
+  assert.equal(empty.reason, 'empty-file');
+
+  const exact = Buffer.concat([PNG, Buffer.alloc(32 - PNG.byteLength)]);
+  assert.equal(policy.check({ filename: 'exact.png', bytes: exact }).ok, true);
+
+  const over = Buffer.concat([PNG, Buffer.alloc(33 - PNG.byteLength)]);
+  const r = policy.check({ filename: 'over.png', bytes: over });
+  assert.equal(r.ok, false);
+  assert.equal(r.reason, 'file-too-large');
+});
+
+test('spoofed-mime-refused: HTML/executable bytes disguised as .png or mismatched MIME headers are refused', async () => {
+  const { createUploadPolicy } = await load();
+  const policy = createUploadPolicy({ allowedTypes: ['image/png', 'image/jpeg'] });
+  assert.equal(policy.check({ filename: 'real.png', bytes: PNG, declaredType: 'image/png' }).ok, true);
+
+  // Script payload claiming to be image/png + .png
+  const htmlAsPng = policy.check({
+    filename: 'xss.png',
+    bytes: Buffer.from('<script>alert(1)</script>', 'utf8'),
+    declaredType: 'image/png',
+  });
+  assert.equal(htmlAsPng.ok, false);
+
+  // Valid PDF bytes when PDF is not in allowedTypes
+  assert.equal(policy.check({ filename: 'doc.pdf', bytes: PDF }).ok, false);
+
+  // Valid PNG bytes named .jpg (extension mismatch)
+  const wrongExt = policy.check({ filename: 'disguised.jpg', bytes: PNG });
+  assert.equal(wrongExt.ok, false);
+  assert.equal(wrongExt.reason, 'extension-mismatch');
+
+  // Valid PNG bytes with declaredType image/jpeg (header mismatch)
+  const wrongHeader = policy.check({ filename: 'avatar.png', bytes: PNG, declaredType: 'image/jpeg' });
+  assert.equal(wrongHeader.ok, false);
+  assert.equal(wrongHeader.reason, 'mime-mismatch');
+});
+
+test('unsafe-filename-refused: path traversal, separators, null bytes, and dotfiles are refused', async () => {
+  const { createUploadPolicy } = await load();
+  const policy = createUploadPolicy();
+  assert.equal(policy.check({ filename: 'clean-name.png', bytes: PNG }).ok, true);
+
+  for (const filename of [
+    '../avatar.png',
+    'nested/avatar.png',
+    'nested\\avatar.png',
+    'avatar\0.png',
+    '.htaccess.png',
+    '.png',
+    'noext',
+    'trailing.',
+    'spaces not allowed.png',
+    '',
+    null,
+  ]) {
+    const r = policy.check({ filename, bytes: PNG });
+    assert.equal(r.ok, false, `unsafe filename ${JSON.stringify(filename)} must be refused`);
+    assert.equal(r.reason, 'unsafe-filename');
+  }
+});
