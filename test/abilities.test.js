@@ -18,7 +18,7 @@ test('catalog lists agent tools and code abilities', () => {
   const c = loadCatalog(shipped);
   const kinds = Object.fromEntries(c.map((e) => [e.id, e.kind]));
   assert.deepEqual(kinds, {
-    caveman: 'agent', headroom: 'agent', taste: 'agent',
+    caveman: 'agent', headroom: 'agent', taste: 'agent', motion: 'agent', craft: 'agent',
     'audit-log': 'code', 'cursor-pagination': 'code', 'idempotency-keys': 'code', 'rate-limit': 'code',
     search: 'code', 'tenant-scope': 'code', 'undo-delete': 'code', 'webhook-signature': 'code',
   });

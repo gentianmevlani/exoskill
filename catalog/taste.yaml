@@ -1,12 +1,12 @@
 ability: taste
 kind: agent
-summary: Design-taste skill so agents build less generic frontends (layout, type, color, spacing, motion).
+summary: Anti-slop design skill so agents build less generic frontends (one idea, banned AI defaults, type, colour and spacing numbers, quality gates).
 tags: [design, frontend]
-source: https://github.com/Leonxlnx/taste-skill
+source: https://github.com/Ship-gate/exoskill
 detect:
-  claude: [{ skill: design-taste-frontend }]
-  codex: [{ skill: design-taste-frontend }, { skill: gpt-taste }]
+  claude: [{ skill: taste }, { skill: design-taste-frontend }]
+  codex: [{ skill: taste }, { skill: design-taste-frontend }, { skill: gpt-taste }]
 install:
   any:
-    - npx -y skills add https://github.com/Leonxlnx/taste-skill --skill design-taste-frontend
-notes: The repo also ships gpt-taste, a stricter variant tuned for GPT/Codex.
+    - npx -y skills add https://github.com/Ship-gate/exoskill --skill taste
+notes: Merges no-ai-design-slop, impeccable (Apache-2.0) and design-taste-frontend (MIT, Leonxlnx/taste-skill); see skills/taste/NOTICE.md. Detects the older design-taste-frontend and gpt-taste installs too.

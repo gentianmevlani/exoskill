@@ -1,0 +1,12 @@
+ability: craft
+kind: agent
+summary: Production UI engineering skill with a high-end finish (components, state, tokens, WCAG 2.1 AA, responsive layouts, loading, empty and error states).
+tags: [frontend, engineering]
+source: https://github.com/Ship-gate/exoskill
+detect:
+  claude: [{ skill: craft }]
+  codex: [{ skill: craft }]
+install:
+  any:
+    - npx -y skills add https://github.com/Ship-gate/exoskill --skill craft
+notes: Merges high-end-visual-design (MIT, Leonxlnx/taste-skill), the WholeStack design-taste-frontend and frontend-ui-engineering (MIT, addyosmani/agent-skills); see skills/craft/NOTICE.md.

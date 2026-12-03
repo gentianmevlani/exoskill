@@ -1,0 +1,12 @@
+ability: motion
+kind: agent
+summary: Award-level motion skill for marketing sites (art direction, GSAP + ScrollTrigger + Lenis, motion tokens, reduced motion, 60fps budget).
+tags: [motion, frontend]
+source: https://github.com/Ship-gate/exoskill
+detect:
+  claude: [{ skill: motion }]
+  codex: [{ skill: motion }]
+install:
+  any:
+    - npx -y skills add https://github.com/Ship-gate/exoskill --skill motion
+notes: Merges build-awwwards-quality-sites, cinematic-gsap-lenis-motion-system and gsap-god; see skills/motion/NOTICE.md.
