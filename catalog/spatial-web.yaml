@@ -1,0 +1,11 @@
+ability: spatial-web
+kind: agent
+summary: Original 3D web experiences with camera and lighting direction, responsive WebGL, accessible controls, and static fallbacks.
+tags: [3d, webgl, threejs, frontend]
+source: https://github.com/Ship-gate/exoskill
+detect:
+  claude: [{ skill: spatial-web }]
+  codex: [{ skill: spatial-web }]
+install:
+  any:
+    - npx -y skills add https://github.com/Ship-gate/exoskill --skill spatial-web
