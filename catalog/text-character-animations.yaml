@@ -1,0 +1,11 @@
+ability: text-character-animations
+kind: agent
+summary: Generate the 19 Codrops character animations, individually with custom text or together in the original scroll gallery.
+tags: [typography, animation, gsap, webgl, frontend]
+source: https://github.com/Ship-gate/exoskill
+detect:
+  claude: [{ skill: text-character-animations }]
+  codex: [{ skill: text-character-animations }]
+install:
+  any:
+    - npx -y skills add https://github.com/Ship-gate/exoskill --skill text-character-animations

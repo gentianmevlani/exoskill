@@ -1,0 +1,33 @@
+ability: ssrf-guard
+version: 0.1.0
+kind: code
+summary: Safe outbound fetch for webhooks, link previews, and importers that refuses private destinations, pins the vetted IP, re-validates every redirect, and restricts scheme and port.
+tags: [api, security, ssrf]
+params:
+  name:          { required: true, describe: "short name of the outbound feature, e.g. webhooks or link-preview" }
+  component:     { default: "src/{{name}}.ssrf-guard.js", describe: "where the shipped guard is written" }
+  http_port:     { default: 80, describe: "plain-http TCP port the guard may connect to" }
+  tls_port:      { default: 443, describe: "https TCP port the guard may connect to" }
+  max_redirects: { default: 3, describe: "maximum redirect hops followed, each one re-validated" }
+behaviors:
+  - id: blocks-private-destinations
+    kind: adds
+    says: "Hostnames are resolved before connecting and refused if ANY resolved address is loopback, private, link-local (including cloud metadata), unique-local, CGNAT, multicast, reserved, or an IPv4-mapped form of those; literal and decimal/octal/hex IPv4 hosts are refused too."
+  - id: pins-resolved-ip
+    kind: adds
+    says: The connection is made to the vetted IP address from a single DNS lookup (defeating DNS rebinding) while the Host header and TLS server name keep the original hostname.
+  - id: rechecks-redirects
+    kind: adds
+    says: "Redirects are followed manually, each hop re-validated against the same rules and capped at {{max_redirects}} hops; a redirect to a private address is refused."
+  - id: restricts-scheme-and-port
+    kind: adds
+    says: "Only http and https URLs on an allowed port ({{http_port}} and {{tls_port}} by default) without embedded credentials are fetched."
+invariants:
+  - id: outbound-through-guard
+    says: "Modules under src/ do not call fetch(), http.request(), https.request(), or axios() directly; outbound requests go through the SSRF guard."
+anchors:
+  guard: { kind: symbol, name: createSafeFetch, file: "{{component}}" }
+provides:
+  any:
+    - { from: files/ssrf-guard.js.tmpl, to: "{{component}}" }
+skill: "ability:ssrf-guard@{{name}}"

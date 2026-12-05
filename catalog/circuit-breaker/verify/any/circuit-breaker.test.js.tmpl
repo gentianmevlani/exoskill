@@ -1,0 +1,92 @@
+// Behavior tests for ability circuit-breaker "{{name}}". Generated from a package template.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+const load = () => import(pathToFileURL(path.resolve(process.cwd(), '{{component}}')).href);
+
+const boom = () => Object.assign(new Error('down'), { status: 503 });
+const clock = () => { let t = 1000; const now = () => t; now.advance = (ms) => { t += ms; }; return now; };
+const fail = (b) => b.run(async () => { throw boom(); }).catch(() => {});
+const deferred = () => { let resolve, reject; const promise = new Promise((a, b) => { resolve = a; reject = b; }); return { promise, resolve, reject }; };
+
+test('opens-after-threshold: opens after N consecutive failures and a success resets the count', async () => {
+  const { createCircuitBreaker, circuitBreaker } = await load();
+  assert.equal(typeof createCircuitBreaker, 'function', '{{component}} must export createCircuitBreaker()');
+  assert.equal(circuitBreaker.failureThreshold, {{failure_threshold}});
+  assert.equal(circuitBreaker.resetTimeoutMs, {{reset_timeout_ms}});
+  assert.equal(circuitBreaker.halfOpenMaxCalls, {{half_open_max_calls}});
+  assert.equal(circuitBreaker.state, 'closed');
+
+  const changes = [];
+  const b = createCircuitBreaker({ failureThreshold: 3, resetTimeoutMs: 100, now: clock(), onStateChange: (to, from) => changes.push([from, to]) });
+  await fail(b); await fail(b);
+  assert.equal(b.state, 'closed', 'below threshold stays closed');
+  await b.run(async () => 'ok');
+  await fail(b); await fail(b);
+  assert.equal(b.state, 'closed', 'a success must reset the consecutive count');
+  await fail(b);
+  assert.equal(b.state, 'open');
+  assert.deepEqual(changes, [['closed', 'open']]);
+
+  const client = createCircuitBreaker({ failureThreshold: 1, now: clock() });
+  for (let i = 0; i < 3; i++) await client.run(async () => { throw Object.assign(new Error('bad'), { status: 422 }); }).catch(() => {});
+  assert.equal(client.state, 'closed', '4xx client errors must not trip the default isFailure');
+});
+
+test('fails-fast-when-open: rejects with CIRCUIT_OPEN without invoking the wrapped function', async () => {
+  const { createCircuitBreaker } = await load();
+  const b = createCircuitBreaker({ failureThreshold: 2, resetTimeoutMs: 1000, now: clock() });
+  await fail(b); await fail(b);
+  assert.equal(b.state, 'open');
+
+  let calls = 0;
+  for (let i = 0; i < 3; i++) {
+    await assert.rejects(() => b.run(async () => { calls++; return 'x'; }), (err) => err.code === 'CIRCUIT_OPEN');
+  }
+  assert.equal(calls, 0, 'the wrapped function must not run while open');
+});
+
+test('half-open-probe: after the reset timeout only half_open_max_calls concurrent probes run', async () => {
+  const { createCircuitBreaker } = await load();
+  const now = clock();
+  const b = createCircuitBreaker({ failureThreshold: 1, resetTimeoutMs: 500, halfOpenMaxCalls: 2, now });
+  await fail(b);
+  now.advance(499);
+  assert.equal(b.state, 'open', 'still open before the timeout');
+  now.advance(1);
+  assert.equal(b.state, 'half-open');
+
+  const d1 = deferred(); const d2 = deferred();
+  let started = 0;
+  const p1 = b.run(() => { started++; return d1.promise; });
+  const p2 = b.run(() => { started++; return d2.promise; });
+  await assert.rejects(() => b.run(async () => { started++; }), (err) => err.code === 'CIRCUIT_OPEN');
+  assert.equal(started, 2, 'the third concurrent call must be rejected without running');
+  d1.resolve('a'); d2.resolve('b');
+  await Promise.all([p1, p2]);
+});
+
+test('probe-outcome-decides: successful probe closes, failed probe re-opens and restarts the timeout', async () => {
+  const { createCircuitBreaker } = await load();
+  const now = clock();
+  const changes = [];
+  const b = createCircuitBreaker({ failureThreshold: 2, resetTimeoutMs: 500, now, onStateChange: (to) => changes.push(to) });
+  await fail(b); await fail(b);
+  now.advance(500);
+  await fail(b); // failed probe
+  assert.equal(b.state, 'open');
+  now.advance(499);
+  assert.equal(b.state, 'open', 'timeout must restart from the failed probe');
+  now.advance(1);
+  assert.equal(b.state, 'half-open');
+
+  assert.equal(await b.run(async () => 'ok'), 'ok'); // successful probe
+  assert.equal(b.state, 'closed');
+  await fail(b);
+  assert.equal(b.state, 'closed', 'counts must be reset after closing');
+  await fail(b);
+  assert.equal(b.state, 'open');
+  assert.deepEqual(changes, ['open', 'half-open', 'open', 'half-open', 'closed', 'open']);
+});

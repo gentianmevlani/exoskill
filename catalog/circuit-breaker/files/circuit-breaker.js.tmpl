@@ -1,0 +1,118 @@
+// Circuit breaker "{{name}}": a dead dependency fails fast instead of exhausting worker pools.
+// Shipped by ability circuit-breaker; this file is yours now.
+//
+// Composition with retry-backoff: the breaker wraps the retried call, so one logical call that
+// exhausts its retries counts as ONE failure, and CIRCUIT_OPEN rejections are never retried.
+//
+//   import { circuitBreaker } from './{{name}}.circuit-breaker.js';
+//   import { retryPolicy } from './{{name}}.retry-backoff.js';
+//   const result = await circuitBreaker.run(() => retryPolicy.run(({ idempotencyKey }) => call(payload, idempotencyKey)));
+//
+// Default isFailure: every error counts EXCEPT 4xx client errors (status 400-499), which say the
+// request was bad, not that the dependency is down. 408 and 429 still count. Pass isFailure to change it.
+
+import { performance } from 'node:perf_hooks';
+
+export class CircuitOpenError extends Error {
+  constructor(name) {
+    super(`circuit-breaker: "${name}" is open`);
+    this.name = 'CircuitOpenError';
+    this.code = 'CIRCUIT_OPEN';
+    this.retryable = false;
+  }
+}
+
+export function defaultIsFailure(error) {
+  const status = error?.status ?? error?.statusCode;
+  if (typeof status === 'number' && status >= 400 && status < 500) return status === 408 || status === 429;
+  return true;
+}
+
+/**
+ * @param {object} [o]
+ * @param {string} [o.name]
+ * @param {number} [o.failureThreshold]  consecutive failures that open the breaker
+ * @param {number} [o.resetTimeoutMs]    open duration before a probe is allowed
+ * @param {number} [o.halfOpenMaxCalls]  max concurrent probes while half-open
+ * @param {() => number} [o.now]         monotonic clock in ms (default performance.now; wall-clock time is deliberately not used)
+ * @param {(error: unknown) => boolean} [o.isFailure]
+ * @param {(to: string, from: string) => void} [o.onStateChange]
+ */
+export function createCircuitBreaker({
+  name = '{{name}}',
+  failureThreshold = {{failure_threshold}},
+  resetTimeoutMs = {{reset_timeout_ms}},
+  halfOpenMaxCalls = {{half_open_max_calls}},
+  now = () => performance.now(),
+  isFailure = defaultIsFailure,
+  onStateChange = () => {},
+} = {}) {
+  if (!Number.isInteger(failureThreshold) || failureThreshold < 1) {
+    throw new RangeError('circuit-breaker: failureThreshold must be an integer >= 1');
+  }
+  if (!(resetTimeoutMs >= 0) || !Number.isFinite(resetTimeoutMs)) {
+    throw new RangeError('circuit-breaker: resetTimeoutMs must be a finite number >= 0');
+  }
+  if (!Number.isInteger(halfOpenMaxCalls) || halfOpenMaxCalls < 1) {
+    throw new RangeError('circuit-breaker: halfOpenMaxCalls must be an integer >= 1');
+  }
+
+  let state = 'closed';
+  let failures = 0;
+  let probes = 0;
+  let openedAt = 0;
+
+  function transition(to) {
+    if (to === state) return;
+    const from = state;
+    state = to;
+    if (to === 'open') { openedAt = now(); probes = 0; }
+    if (to === 'closed') { failures = 0; probes = 0; }
+    onStateChange(to, from);
+  }
+
+  // The open -> half-open step is lazy: evaluated against the clock whenever state is read.
+  function refresh() {
+    if (state === 'open' && now() - openedAt >= resetTimeoutMs) transition('half-open');
+    return state;
+  }
+
+  return {
+    name,
+    failureThreshold,
+    resetTimeoutMs,
+    halfOpenMaxCalls,
+    get state() { return refresh(); },
+    async run(operation) {
+      if (typeof operation !== 'function') throw new TypeError('circuit-breaker: operation must be a function');
+      const s = refresh();
+      if (s === 'open') throw new CircuitOpenError(name);
+      let probe = false;
+      if (s === 'half-open') {
+        if (probes >= halfOpenMaxCalls) throw new CircuitOpenError(name);
+        probes++;
+        probe = true;
+      }
+      let failed = false;
+      try {
+        return await operation();
+      } catch (error) {
+        failed = isFailure(error);
+        throw error;
+      } finally {
+        if (probe) {
+          if (state === 'half-open') {
+            probes--;
+            failed ? transition('open') : transition('closed');
+          }
+        } else if (state === 'closed') {
+          failures = failed ? failures + 1 : 0;
+          if (failures >= failureThreshold) transition('open');
+        }
+      }
+    },
+  };
+}
+
+/** The shared "{{name}}" breaker: opens after {{failure_threshold}} consecutive failures, probes after {{reset_timeout_ms}} ms. */
+export const circuitBreaker = createCircuitBreaker();

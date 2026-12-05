@@ -1,0 +1,20 @@
+skill: "ability:csrf-origin@{{name}}"
+checks:
+  - id: no-samesite-none-without-secure
+    invariant: no-samesite-none-without-secure
+    language: tsx
+    files: ["src/**/*.js"]
+    severity: error
+    message: "A SameSite=None cookie without Secure is rejected by browsers and sent on every cross-site request. Add Secure, or use SameSite=Lax."
+    rule:
+      any:
+        - kind: string
+        - kind: template_string
+      regex: "(?i)samesite=none"
+      not:
+        regex: "(?i);\\s*secure"
+    examples:
+      bad: |
+        res.setHeader('Set-Cookie', 'sid=abc; HttpOnly; SameSite=None');
+      good: |
+        res.setHeader('Set-Cookie', 'sid=abc; HttpOnly; SameSite=None; Secure');

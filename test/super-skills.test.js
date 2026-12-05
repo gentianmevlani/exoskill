@@ -7,6 +7,14 @@ import { loadCatalog, PKG_ROOT } from '../src/abilities/catalog.js';
 
 // Each super skill: [source, license] pairs its NOTICE.md must state on one line, and the upstream license texts it ships.
 const SUPER = {
+  'reconcile-records': {
+    sources: [['reconciliation', 'Apache-2.0'], ['validate-data', 'Apache-2.0']],
+    licenses: ['knowledge-work-Apache-2.0.txt'],
+  },
+  'reproduce-result': {
+    sources: [['statistical-analysis', 'Apache-2.0'], ['verification-before-completion', 'MIT']],
+    licenses: ['knowledge-work-Apache-2.0.txt', 'superpowers-MIT.txt'],
+  },
   taste: {
     sources: [['no-ai-design-slop', 'owner'], ['impeccable', 'Apache-2.0'], ['design-taste-frontend', 'MIT']],
     licenses: ['taste-skill-MIT.txt', 'impeccable-Apache-2.0.txt'],
@@ -25,6 +33,26 @@ const SUPER = {
   },
   copy: {
     sources: [['humanizer', 'owner'], ['product-ui-copy', 'owner']],
+    licenses: [],
+  },
+  'root-cause': {
+    sources: [['systematic-debugging', 'owner'], ['root-cause-tracing', 'owner']],
+    licenses: [],
+  },
+  'security-audit': {
+    sources: [['trust-boundary-audit', 'owner'], ['launch-security-checklist', 'owner']],
+    licenses: [],
+  },
+  'safe-migrations': {
+    sources: [['expand-contract-migrations', 'owner'], ['zero-downtime-ddl', 'owner']],
+    licenses: [],
+  },
+  'test-design': {
+    sources: [['anti-mock-testing', 'owner'], ['boundary-test-design', 'owner']],
+    licenses: [],
+  },
+  perf: {
+    sources: [['web-vitals-profiling', 'owner'], ['query-bundle-optimization', 'owner']],
     licenses: [],
   },
 };
@@ -62,7 +90,7 @@ for (const [name, { sources, licenses }] of Object.entries(SUPER)) {
   });
 }
 
-test('catalog lists taste, motion and craft as agent tools installed from ExoSkill', () => {
+test('catalog lists every super skill as agent tools installed from ExoSkill', () => {
   const c = loadCatalog([{ dir: path.join(PKG_ROOT, 'catalog'), origin: 'shipped' }]);
   for (const id of Object.keys(SUPER)) {
     const e = c.find((x) => x.id === id);

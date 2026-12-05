@@ -1,0 +1,12 @@
+ability: reconcile-records
+kind: agent
+summary: "Match two exports by business key and explain differences. Use for ledgers, orders, or inventory when matching totals can hide missing, duplicated, or offsetting records."
+tags: [data, reconciliation, operations]
+source: https://github.com/Ship-gate/exoskill
+detect:
+  claude: [{ skill: reconcile-records }]
+  codex: [{ skill: reconcile-records }]
+install:
+  any:
+    - npx -y skills add https://github.com/Ship-gate/exoskill --skill reconcile-records
+notes: Source credits and licenses are in skills/reconcile-records/NOTICE.md.

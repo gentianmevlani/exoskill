@@ -1,0 +1,12 @@
+ability: safe-migrations
+kind: agent
+summary: "Zero-downtime schema change skill (expand/contract, NOT VALID constraints, concurrent indexes, batched backfills, lock timeouts, rollbacks); routes on migration and SQL edits."
+tags: [database, migrations]
+source: https://github.com/Ship-gate/exoskill
+detect:
+  claude: [{ skill: safe-migrations }]
+  codex: [{ skill: safe-migrations }]
+install:
+  any:
+    - npx -y skills add https://github.com/Ship-gate/exoskill --skill safe-migrations
+notes: Merges expand-contract-migrations and zero-downtime-ddl workflows; see skills/safe-migrations/NOTICE.md.

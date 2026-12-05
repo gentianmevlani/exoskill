@@ -1,0 +1,12 @@
+ability: reproduce-result
+kind: agent
+summary: "Recompute a reported metric or benchmark claim from its underlying records. Use when a result needs a repeatable calculation, an independent cross-check, and a verdict on the stated claim."
+tags: [data, statistics, verification]
+source: https://github.com/Ship-gate/exoskill
+detect:
+  claude: [{ skill: reproduce-result }]
+  codex: [{ skill: reproduce-result }]
+install:
+  any:
+    - npx -y skills add https://github.com/Ship-gate/exoskill --skill reproduce-result
+notes: Source credits and licenses are in skills/reproduce-result/NOTICE.md.

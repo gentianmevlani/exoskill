@@ -1,0 +1,76 @@
+// Behavior tests for ability job-lease "{{name}}". Generated from a package template.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+const load = () => import(pathToFileURL(path.resolve(process.cwd(), '{{component}}')).href);
+const clock = () => { let t = 1000; const now = () => t; now.advance = (ms) => { t += ms; }; return now; };
+
+test('exclusive-claim: a live lease blocks every other claim', async () => {
+  const { createLeaseStore, leaseStore } = await load();
+  assert.equal(typeof createLeaseStore, 'function', '{{component}} must export createLeaseStore()');
+  assert.equal(leaseStore.leaseMs, {{lease_ms}});
+  const now = clock();
+  const s = createLeaseStore({ leaseMs: 100, now });
+  const a = s.claim('j1', 'A');
+  assert.ok(a, 'first claim succeeds');
+  assert.equal(s.claim('j1', 'B'), null);
+  assert.equal(s.claim('j1', 'A'), null, 'even the holder cannot claim twice');
+  now.advance(99);
+  assert.equal(s.claim('j1', 'B'), null, 'still live just before expiry');
+  assert.ok(s.claim('j2', 'B'), 'other jobs are independent');
+});
+
+test('expired-lease-reclaimable-with-higher-fence: expiry frees the job and tokens strictly increase', async () => {
+  const { createLeaseStore } = await load();
+  const now = clock();
+  const s = createLeaseStore({ leaseMs: 100, now });
+  const a = s.claim('j', 'A');
+  now.advance(100);
+  const b = s.claim('j', 'B');
+  assert.ok(b, 'claimable once the lease has expired');
+  assert.ok(b.token > a.token, 'fencing token must strictly increase');
+  now.advance(100);
+  const c = s.claim('j', 'A');
+  assert.ok(c.token > b.token);
+});
+
+test('stale-holder-rejected: old token or expired lease cannot heartbeat or complete, and state is unchanged', async () => {
+  const { createLeaseStore } = await load();
+  const now = clock();
+  const s = createLeaseStore({ leaseMs: 100, now });
+  const a = s.claim('j', 'A');
+  now.advance(100);
+  const expired = s.heartbeat('j', a);
+  assert.equal(expired, null, 'cannot extend after expiry, even if nobody reclaimed');
+  assert.equal(s.complete('j', a), false, 'cannot complete after expiry');
+  const b = s.claim('j', 'B');
+  assert.equal(s.heartbeat('j', a), null, 'old token cannot heartbeat');
+  assert.equal(s.complete('j', a), false, 'old token cannot complete');
+  now.advance(99);
+  assert.equal(s.claim('j', 'C'), null, 'B still owns it: the stale calls changed nothing');
+  assert.equal(s.complete('j', b), true, 'the current holder still completes');
+});
+
+test('heartbeat-extends: heartbeat moves expiry from now, and a completed job is never claimable', async () => {
+  const { createLeaseStore } = await load();
+  const now = clock();
+  const s = createLeaseStore({ leaseMs: 100, now });
+  const a = s.claim('j', 'A');
+  now.advance(60);
+  const a2 = s.heartbeat('j', a);
+  assert.ok(a2, 'valid heartbeat succeeds');
+  assert.equal(a2.token, a.token, 'heartbeat keeps the fencing token');
+  now.advance(60);
+  assert.equal(s.claim('j', 'B'), null, 'extended lease is still live at t=120');
+  now.advance(40);
+  assert.ok(s.claim('j', 'B'), 'expires 100ms after the heartbeat, not the claim');
+
+  const c = createLeaseStore({ leaseMs: 100, now });
+  const l = c.claim('done', 'A');
+  assert.equal(c.complete('done', l), true);
+  assert.equal(c.claim('done', 'B'), null);
+  now.advance(10000);
+  assert.equal(c.claim('done', 'B'), null, 'completed jobs stay completed forever');
+});

@@ -1,0 +1,12 @@
+ability: test-design
+kind: agent
+summary: "Anti-mock-theater testing skill: red first, behavior through the public interface, mock only true boundaries, edge and error coverage, one behavior per test."
+tags: [testing, quality]
+source: https://github.com/Ship-gate/exoskill
+detect:
+  claude: [{ skill: test-design }]
+  codex: [{ skill: test-design }]
+install:
+  any:
+    - npx -y skills add https://github.com/Ship-gate/exoskill --skill test-design
+notes: Merges anti-mock-testing and boundary-test-design workflows; see skills/test-design/NOTICE.md.

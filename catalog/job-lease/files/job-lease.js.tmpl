@@ -1,0 +1,75 @@
+// Job lease "{{name}}": a stalled worker must never double-execute a job.
+// Shipped by ability job-lease; this file is yours now.
+//
+//   const leases = createLeaseStore();
+//   const lease = leases.claim(job.id, workerId);       // null => someone else owns it
+//   if (!lease) return;
+//   ... do work, calling leases.heartbeat(job.id, lease) periodically ...
+//   leases.complete(job.id, lease);                      // false => you were fenced out; discard the result
+//
+// Pass lease.token to downstream writes as a fencing token and reject writes carrying a lower one.
+//
+// ATOMICITY POINT: `storage.compareAndSet(jobId, expected, next)` is the only thing that makes this
+// safe across processes. It must write `next` only if the stored record is still `expected`
+// (undefined when absent) and report whether it did. In SQL that is one statement, for example
+//   UPDATE job_leases SET token = $new, worker_id = $w, expires_at = $exp
+//    WHERE job_id = $id AND token = $expectedToken
+// checking the affected-row count (INSERT ... ON CONFLICT DO NOTHING for the first claim).
+// The default in-memory Map store is single-process only.
+
+import { performance } from 'node:perf_hooks';
+
+export function createMemoryStorage() {
+  const map = new Map();
+  return {
+    get: (jobId) => map.get(jobId),
+    compareAndSet(jobId, expected, next) {
+      if (map.get(jobId) !== expected) return false;
+      map.set(jobId, next);
+      return true;
+    },
+  };
+}
+
+/**
+ * @param {object} [o]
+ * @param {number} [o.leaseMs]   lease duration per claim/heartbeat
+ * @param {() => number} [o.now] monotonic clock in ms (default performance.now; wall-clock time is deliberately not used)
+ * @param {{ get(id: string): object|undefined, compareAndSet(id: string, expected: object|undefined, next: object): boolean }} [o.storage]
+ */
+export function createLeaseStore({
+  leaseMs = {{lease_ms}},
+  now = () => performance.now(),
+  storage = createMemoryStorage(),
+} = {}) {
+  if (!(leaseMs > 0) || !Number.isFinite(leaseMs)) throw new RangeError('job-lease: leaseMs must be a finite number > 0');
+
+  // A lease is valid only for the live, unfinished holder presenting the current fencing token.
+  const holds = (rec, lease) =>
+    rec && !rec.done && lease && rec.token === lease.token && rec.workerId === lease.workerId && now() < rec.expiresAt;
+  const toLease = (jobId, rec) => ({ jobId, workerId: rec.workerId, token: rec.token, expiresAt: rec.expiresAt });
+
+  return {
+    leaseMs,
+    claim(jobId, workerId) {
+      const cur = storage.get(jobId);
+      if (cur && (cur.done || now() < cur.expiresAt)) return null;
+      const next = { token: (cur ? cur.token : 0) + 1, workerId, expiresAt: now() + leaseMs, done: false };
+      return storage.compareAndSet(jobId, cur, next) ? toLease(jobId, next) : null;
+    },
+    heartbeat(jobId, lease) {
+      const cur = storage.get(jobId);
+      if (!holds(cur, lease)) return null;
+      const next = { ...cur, expiresAt: now() + leaseMs };
+      return storage.compareAndSet(jobId, cur, next) ? toLease(jobId, next) : null;
+    },
+    complete(jobId, lease) {
+      const cur = storage.get(jobId);
+      if (!holds(cur, lease)) return false;
+      return storage.compareAndSet(jobId, cur, { ...cur, done: true });
+    },
+  };
+}
+
+/** The shared "{{name}}" lease store: {{lease_ms}} ms leases, in-memory storage. */
+export const leaseStore = createLeaseStore();

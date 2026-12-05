@@ -1,0 +1,33 @@
+ability: session-cookie
+version: 0.1.0
+kind: code
+summary: Server-side session store that keeps only SHA-256 digests of random 32-byte tokens, enforces idle and absolute expiry on an injectable monotonic clock, rotates tokens on privilege change, and emits HttpOnly, Secure, SameSite=Lax cookies.
+tags: [api, security, sessions, auth]
+params:
+  name:           { required: true, describe: "short name of the app or area the sessions belong to, e.g. dashboard or admin" }
+  component:      { default: "src/{{name}}.session-cookie.js", describe: "where the shipped session store is written" }
+  cookie_name:    { default: session, describe: "name of the session cookie" }
+  idle_minutes:   { default: 30, describe: "minutes of inactivity after which a session ends; refreshed on every get" }
+  absolute_hours: { default: 12, describe: "maximum session lifetime in hours, never extended by activity or rotation" }
+behaviors:
+  - id: stores-only-digests
+    kind: adds
+    says: Storage keys are the SHA-256 digest of the random 32-byte token; the raw token is never written to storage.
+  - id: enforces-idle-and-absolute-expiry
+    kind: adds
+    says: "A session ends after {{idle_minutes}} minutes without a get (each get refreshes the idle window) and after {{absolute_hours}} hours in total, measured on a monotonic clock."
+  - id: rotates-on-privilege-change
+    kind: adds
+    says: rotate(token) issues a new token, invalidates the old one immediately, and keeps the session data and its original absolute deadline.
+  - id: secure-cookie-attributes
+    kind: adds
+    says: "cookie() always carries HttpOnly, Secure, SameSite=Lax, Path=/ and a Max-Age no longer than the absolute lifetime; destroy() returns a cookie with Max-Age=0."
+invariants:
+  - id: no-raw-session-token-storage
+    says: "Modules under src/ do not use a raw session token or session id as a storage key, e.g. sessions.set(token, ...); store the digest."
+anchors:
+  store: { kind: symbol, name: createSessionStore, file: "{{component}}" }
+provides:
+  any:
+    - { from: files/session-cookie.js.tmpl, to: "{{component}}" }
+skill: "ability:session-cookie@{{name}}"

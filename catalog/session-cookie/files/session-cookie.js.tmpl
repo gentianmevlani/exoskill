@@ -1,0 +1,112 @@
+// Session store "{{name}}": server-side sessions behind an opaque cookie.
+// Shipped by ability session-cookie; this file is yours now.
+//
+//   import { createSessionStore } from './{{name}}.session-cookie.js';
+//   const sessions = createSessionStore();
+//   const token = sessions.create(user.id);
+//   res.setHeader('Set-Cookie', sessions.cookie(token));
+//   const session = sessions.get(tokenFromCookie);             // null when missing, idle, or past its lifetime
+//   const fresh = sessions.rotate(tokenFromCookie);            // call after login, role change, or password change
+//   res.setHeader('Set-Cookie', sessions.destroy(tokenFromCookie)); // logout
+//
+// Only the SHA-256 digest of the token is stored, so a leaked storage dump cannot be replayed as cookies.
+// The clock is monotonic (performance.now), so wall-clock changes cannot extend or end a session early.
+// Known ceiling: a monotonic clock restarts with the process, so with a shared or persistent `storage`
+// inject a clock that survives restarts. Expired entries are only removed when looked up, so abandoned
+// sessions stay in `storage` until someone sweeps it. Storage must be synchronous (Map-like).
+
+import crypto from 'node:crypto';
+
+export const IDLE_MS = {{idle_minutes}} * 60 * 1000;
+export const ABSOLUTE_MS = {{absolute_hours}} * 60 * 60 * 1000;
+export const COOKIE_NAME = '{{cookie_name}}';
+const ATTRS = 'HttpOnly; Secure; SameSite=Lax; Path=/';
+
+const digest = (token) => crypto.createHash('sha256').update(Buffer.from(String(token), 'base64url')).digest('hex');
+const mintToken = () => crypto.randomBytes(32).toString('base64url');
+
+/**
+ * @param {object} [o]
+ * @param {() => number} [o.now] monotonic milliseconds
+ * @param {{get(k: string): any, set(k: string, v: any): any, delete(k: string): any}} [o.storage] Map-like; keyed by token digest
+ * @param {number} [o.idleMs]
+ * @param {number} [o.absoluteMs]
+ */
+export function createSessionStore({
+  now = () => performance.now(),
+  storage = new Map(),
+  idleMs = IDLE_MS,
+  absoluteMs = ABSOLUTE_MS,
+} = {}) {
+  for (const [k, v] of Object.entries({ idleMs, absoluteMs })) {
+    if (!Number.isFinite(v) || v <= 0) throw new RangeError(`session-cookie: ${k} must be a positive number`);
+  }
+
+  function load(token) {
+    if (typeof token !== 'string' || token.length === 0) return null;
+    const key = digest(token);
+    const rec = storage.get(key);
+    if (!rec) return null;
+    const t = now();
+    if (t - rec.createdAt >= absoluteMs || t - rec.lastSeenAt >= idleMs) {
+      storage.delete(key);
+      return null;
+    }
+    return { key, rec, t };
+  }
+
+  const view = (rec) => ({ userId: rec.userId, data: { ...rec.data }, createdAt: rec.createdAt, lastSeenAt: rec.lastSeenAt });
+
+  function insert(rec) {
+    const token = mintToken();
+    storage.set(digest(token), rec);
+    return token;
+  }
+
+  const clearCookie = () => `${COOKIE_NAME}=; ${ATTRS}; Max-Age=0`;
+
+  return {
+    idleMs,
+    absoluteMs,
+    cookieName: COOKIE_NAME,
+
+    /** Start a session and return its token. */
+    create(userId, data = {}) {
+      const t = now();
+      return insert({ userId, data: { ...data }, createdAt: t, lastSeenAt: t });
+    },
+
+    /** The session for a token, refreshing its idle window, or null. */
+    get(token) {
+      const hit = load(token);
+      if (!hit) return null;
+      hit.rec.lastSeenAt = hit.t;
+      storage.set(hit.key, hit.rec);
+      return view(hit.rec);
+    },
+
+    /** Swap the token for a new one; the old token stops working at once. The absolute deadline is kept. */
+    rotate(token) {
+      const hit = load(token);
+      if (!hit) return null;
+      const oldKey = hit.key;
+      const next = insert({ ...hit.rec, lastSeenAt: hit.t });
+      storage.delete(oldKey);
+      return next;
+    },
+
+    /** End the session and return the Set-Cookie value that clears it. */
+    destroy(token) {
+      if (typeof token === 'string' && token) storage.delete(digest(token));
+      return clearCookie();
+    },
+
+    /** Set-Cookie value for a token; a missing token yields the clearing cookie (Max-Age=0). */
+    cookie(token) {
+      if (typeof token !== 'string' || !token) return clearCookie();
+      const rec = storage.get(digest(token));
+      const left = rec ? Math.max(0, Math.floor((rec.createdAt + absoluteMs - now()) / 1000)) : Math.floor(absoluteMs / 1000);
+      return `${COOKIE_NAME}=${token}; ${ATTRS}; Max-Age=${left}`;
+    },
+  };
+}

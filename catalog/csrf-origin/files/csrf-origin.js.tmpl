@@ -1,0 +1,79 @@
+// CSRF guard "{{name}}": cross-site mutation blocking plus a session-bound double-submit token.
+// Shipped by ability csrf-origin; this file is yours now.
+//
+//   import { createCsrfGuard } from './{{name}}.csrf-origin.js';
+//   const csrf = createCsrfGuard({ secret: process.env.CSRF_SECRET, allowedOrigins: ['https://app.example.com'] });
+//   // on login:  res.setHeader('Set-Cookie', `{{cookie_name}}=${csrf.issueToken(sessionId)}; Secure; Path=/`);
+//   // per request:
+//   const verdict = csrf.check({ method: req.method, headers: req.headers, cookies, sessionId });
+//   if (!verdict.ok) return res.writeHead(verdict.status).end(verdict.reason);
+//
+// Known ceiling: the token is stable per session (no per-request rotation) and the CSRF cookie must be
+// readable by your client script so it can copy it into the header; keep it Secure and SameSite.
+
+import crypto from 'node:crypto';
+
+export const TOKEN_HEADER = '{{header_name}}';
+export const COOKIE_NAME = '{{cookie_name}}';
+const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+
+const deny = (reason) => ({ ok: false, status: 403, reason });
+const allow = () => ({ ok: true, status: 200, reason: 'ok' });
+
+function headerOf(headers, name) {
+  const v = typeof headers?.get === 'function'
+    ? headers.get(name)
+    : Object.entries(headers ?? {}).find(([k]) => k.toLowerCase() === name)?.[1];
+  return typeof v === 'string' ? v : Array.isArray(v) ? v[0] : undefined;
+}
+
+function originOf(value) {
+  if (value === 'null') return 'null';
+  try { return new URL(value).origin; } catch { return 'null'; }
+}
+
+/**
+ * @param {object} o
+ * @param {string} o.secret HMAC key, at least 16 characters
+ * @param {string[]} o.allowedOrigins exact origins such as https://app.example.com
+ * @param {string} [o.sessionCookie] cookie holding the session id when request.sessionId is not given
+ */
+export function createCsrfGuard({ secret, allowedOrigins, sessionCookie = 'sid' } = {}) {
+  if (typeof secret !== 'string' || secret.length < 16) throw new RangeError('csrf-origin: secret must be a string of at least 16 characters');
+  if (!Array.isArray(allowedOrigins) || allowedOrigins.length === 0 || !allowedOrigins.every((s) => typeof s === 'string')) {
+    throw new RangeError('csrf-origin: allowedOrigins must be a non-empty array of origins');
+  }
+  const allowed = new Set(allowedOrigins.map(originOf));
+
+  const mint = (sessionId) => crypto.createHmac('sha256', secret).update(String(sessionId)).digest('hex');
+  const issueToken = (sessionId) => mint(sessionId);
+
+  const same = (a, b) => {
+    const x = Buffer.from(a);
+    const y = Buffer.from(b);
+    return x.length === y.length && crypto.timingSafeEqual(x, y);
+  };
+
+  function check(request) {
+    const method = String(request?.method ?? '').toUpperCase();
+    if (SAFE_METHODS.has(method)) return allow();
+
+    const site = headerOf(request.headers, 'sec-fetch-site')?.toLowerCase();
+    if (site === 'cross-site') return deny('cross-site');
+
+    const source = headerOf(request.headers, 'origin') ?? headerOf(request.headers, 'referer');
+    if (source !== undefined && !allowed.has(originOf(source))) return deny('origin-not-allowed');
+
+    const sessionId = request.sessionId ?? request.cookies?.[sessionCookie];
+    const header = headerOf(request.headers, TOKEN_HEADER);
+    const cookie = request.cookies?.[COOKIE_NAME];
+    const unproven = site === undefined && source === undefined;
+    const bad = (reason) => deny(unproven ? 'missing-origin' : reason);
+    if (typeof header !== 'string' || typeof cookie !== 'string' || !header || !sessionId) return bad('missing-token');
+    if (!same(header, cookie)) return bad('token-mismatch');
+    if (!same(header, mint(sessionId))) return bad('token-invalid');
+    return allow();
+  }
+
+  return { check, issueToken, tokenHeader: TOKEN_HEADER, cookieName: COOKIE_NAME };
+}

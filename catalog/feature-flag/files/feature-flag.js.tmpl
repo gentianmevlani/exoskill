@@ -1,0 +1,38 @@
+// Feature flags "{{name}}": kill switch, allowlist, deterministic rollout.
+// Shipped by ability feature-flag; this file is yours now.
+//
+//   const flags = createFlags({ 'new-checkout': { enabled: true, allow: ['user-1'], rolloutBps: 1000 } });
+//   flags.isEnabled('new-checkout', user.id);   // 1000 bps = 10%
+//
+// Evaluation order: unknown flag -> false; enabled:false -> false (kill switch beats the allowlist);
+// allowlisted actor -> true; otherwise bucket(flag, actor) < rolloutBps (default 0 = off).
+// Bucketing is stable across processes and restarts, and raising rolloutBps only ever adds actors.
+
+import { createHash } from 'node:crypto';
+
+export const BUCKETS = 10000;
+
+export function bucket(flagName, actorId) {
+  return createHash('sha256').update(`${flagName}:${actorId}`).digest().readUInt32BE(0) % BUCKETS;
+}
+
+/** @param {Record<string, { enabled: boolean, allow?: string[], rolloutBps?: number }>} definitions */
+export function createFlags(definitions = {}) {
+  const flags = new Map();
+  for (const [flagName, def] of Object.entries(definitions)) {
+    const { enabled, allow = [], rolloutBps = 0 } = def ?? {};
+    if (typeof enabled !== 'boolean') throw new TypeError(`feature-flag: "${flagName}" needs enabled: boolean`);
+    if (!Number.isInteger(rolloutBps) || rolloutBps < 0 || rolloutBps > BUCKETS) {
+      throw new RangeError(`feature-flag: "${flagName}" rolloutBps must be an integer 0..${BUCKETS}`);
+    }
+    flags.set(flagName, { enabled, allow: new Set(allow), rolloutBps });
+  }
+  return {
+    isEnabled(flagName, actorId) {
+      const f = flags.get(flagName);
+      if (!f || !f.enabled) return false;
+      if (f.allow.has(actorId)) return true;
+      return bucket(flagName, String(actorId)) < f.rolloutBps;
+    },
+  };
+}

@@ -1,0 +1,20 @@
+skill: "ability:ssrf-guard@{{name}}"
+checks:
+  - id: outbound-through-guard
+    invariant: outbound-through-guard
+    language: tsx
+    files: ["src/**/*.js"]
+    severity: error
+    message: "Raw outbound HTTP call. Send it through the SSRF guard (createSafeFetch) so private destinations, redirects, and DNS rebinding are handled."
+    rule:
+      kind: call_expression
+      any:
+        - pattern: fetch($$$)
+        - pattern: http.request($$$)
+        - pattern: https.request($$$)
+        - pattern: axios($$$)
+    examples:
+      bad: |
+        const res = await fetch(userSuppliedUrl);
+      good: |
+        const res = await safeFetch(userSuppliedUrl);

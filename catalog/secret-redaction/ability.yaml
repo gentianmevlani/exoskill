@@ -1,0 +1,31 @@
+ability: secret-redaction
+version: 0.1.0
+kind: code
+summary: Recursive, cycle-safe scrubber for logs, errors, and telemetry that masks sensitive keys and secret-shaped strings without mutating its input.
+tags: [security, logging, privacy]
+params:
+  name:      { required: true, describe: "short name of the log or telemetry sink, e.g. api or worker" }
+  component: { default: "src/{{name}}.secret-redaction.js", describe: "where the shipped redactor is written" }
+  max_depth: { default: 8, describe: "maximum nesting depth scrubbed before a value is replaced with a marker" }
+behaviors:
+  - id: redacts-sensitive-keys
+    kind: adds
+    says: "Values under sensitive keys (authorization, cookie, set-cookie, x-api-key, password, secret, token and variants, otp, ssn, plus any extra keys) are replaced with [REDACTED], matched case-insensitively at any depth."
+  - id: redacts-secret-patterns-in-strings
+    kind: adds
+    says: Bearer tokens, JWTs, Stripe, GitHub, AWS, and Slack keys, and PEM private key blocks are masked wherever they appear in strings (including Error message and stack) while the rest of the string is kept.
+  - id: cycle-safe-and-non-mutating
+    kind: adds
+    says: "Circular references become [Circular]; Map, Set, array, Error, Date, and Buffer values are handled; nesting beyond {{max_depth}} levels is cut off; the input is never mutated."
+  - id: preserves-non-secret-data
+    kind: adds
+    says: Ordinary fields, numbers, booleans, nulls, dates, and ordinary strings come through unchanged so logs stay useful.
+invariants:
+  - id: no-raw-request-logging
+    says: "Modules under src/ do not log req.headers, request.headers, or process.env directly; scrub them with the redactor first."
+anchors:
+  redactor: { kind: symbol, name: createRedactor, file: "{{component}}" }
+provides:
+  any:
+    - { from: files/secret-redaction.js.tmpl, to: "{{component}}" }
+skill: "ability:secret-redaction@{{name}}"

@@ -1,0 +1,21 @@
+skill: "ability:session-cookie@{{name}}"
+checks:
+  - id: no-raw-session-token-storage
+    invariant: no-raw-session-token-storage
+    language: tsx
+    files: ["src/**/*.js"]
+    severity: error
+    message: "A raw session token or id is used as a storage key, so a leaked store can be replayed as cookies. Store the digest through the session store."
+    rule:
+      kind: call_expression
+      any:
+        - pattern: $S.set(token, $$$)
+        - pattern: $S.set(rawToken, $$$)
+        - pattern: $S.set(sessionToken, $$$)
+        - pattern: $S.set(sessionId, $$$)
+        - pattern: $S.set(sid, $$$)
+    examples:
+      bad: |
+        sessions.set(token, { userId });
+      good: |
+        sessions.set(sha256(token), { userId });

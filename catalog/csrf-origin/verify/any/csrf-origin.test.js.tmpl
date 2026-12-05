@@ -1,0 +1,107 @@
+// Behavior tests for ability csrf-origin "{{name}}". Generated from a package template.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+const load = () => import(pathToFileURL(path.resolve(process.cwd(), '{{component}}')).href);
+
+const SECRET = 'test-secret-0123456789';
+const ORIGIN = 'https://app.example.test';
+const make = async (opts = {}) => {
+  const { createCsrfGuard } = await load();
+  assert.equal(typeof createCsrfGuard, 'function', '{{component}} must export createCsrfGuard()');
+  return createCsrfGuard({ secret: SECRET, allowedOrigins: [ORIGIN], ...opts });
+};
+// A request carrying a valid token for `sid`; override pieces per test.
+const req = (csrf, { method = 'POST', sid = 's1', headers = {}, token = csrf.issueToken(sid), cookieToken = token, headerToken = token } = {}) => ({
+  method,
+  headers: { ...(headerToken === null ? {} : { '{{header_name}}': headerToken }), ...headers },
+  cookies: { sid, ...(cookieToken === null ? {} : { '{{cookie_name}}': cookieToken }) },
+});
+const blocked = (v, why) => { assert.equal(v.ok, false, why); assert.equal(v.status, 403, why); assert.equal(typeof v.reason, 'string'); };
+
+test('safe-methods-pass: GET, HEAD, and OPTIONS are never blocked', async () => {
+  const csrf = await make();
+  assert.equal(typeof csrf.issueToken, 'function');
+  assert.equal(csrf.tokenHeader, '{{header_name}}');
+  assert.equal(csrf.cookieName, '{{cookie_name}}');
+  for (const method of ['GET', 'HEAD', 'OPTIONS', 'get']) {
+    for (const headers of [{}, { 'sec-fetch-site': 'cross-site', origin: 'https://evil.test' }]) {
+      const v = csrf.check({ method, headers, cookies: {} });
+      assert.equal(v.ok, true, `${method} ${JSON.stringify(headers)} must pass`);
+      assert.equal(v.status, 200);
+    }
+  }
+  blocked(csrf.check({ method: 'POST', headers: {}, cookies: {} }), 'a bare POST is not safe');
+});
+
+test('rejects-cross-site: cross-site and foreign-origin mutations fail even with a valid token', async () => {
+  const csrf = await make();
+  for (const method of ['POST', 'PUT', 'PATCH', 'DELETE']) {
+    assert.equal(csrf.check(req(csrf, { method, headers: { origin: ORIGIN } })).ok, true, `${method} from the allowed origin passes`);
+    blocked(csrf.check(req(csrf, { method, headers: { 'sec-fetch-site': 'cross-site' } })), `${method} Sec-Fetch-Site: cross-site`);
+    blocked(csrf.check(req(csrf, { method, headers: { origin: 'https://evil.test' } })), `${method} foreign Origin`);
+  }
+  blocked(csrf.check(req(csrf, { headers: { 'Sec-Fetch-Site': 'Cross-Site' } })), 'header name and value are case-insensitive');
+  blocked(csrf.check(req(csrf, { headers: { origin: 'null' } })), 'Origin: null is not allowed');
+  blocked(csrf.check(req(csrf, { headers: { origin: `${ORIGIN}.evil.test` } })), 'origin prefix tricks');
+  blocked(csrf.check(req(csrf, { headers: { origin: 'http://app.example.test' } })), 'scheme must match');
+
+  // Referer origin is the fallback when Origin is absent.
+  assert.equal(csrf.check(req(csrf, { headers: { referer: `${ORIGIN}/settings?x=1` } })).ok, true);
+  blocked(csrf.check(req(csrf, { headers: { referer: 'https://evil.test/page' } })), 'foreign Referer');
+  assert.equal(csrf.check(req(csrf, { headers: { origin: ORIGIN, referer: 'https://evil.test/' } })).ok, true, 'Origin wins over Referer');
+
+  // Same-origin fetch metadata is fine; neither header present needs a valid token.
+  assert.equal(csrf.check(req(csrf, { headers: { 'sec-fetch-site': 'same-origin' } })).ok, true);
+  assert.equal(csrf.check(req(csrf)).ok, true, 'no Origin or Sec-Fetch-Site but a valid token');
+  blocked(csrf.check(req(csrf, { headerToken: null, cookieToken: null })), 'no provenance and no token');
+  blocked(csrf.check(req(csrf, { headerToken: 'nope', cookieToken: 'nope' })), 'no provenance and a bad token');
+});
+
+test('requires-valid-double-submit-token: header and cookie must match and be a session-bound HMAC', async () => {
+  const csrf = await make();
+  const hmac = csrf.issueToken('s1');
+  assert.equal(csrf.issueToken('s1'), csrf.issueToken('s1'), 'token is stable per session');
+
+  const origin = { origin: ORIGIN };
+  assert.equal(csrf.check(req(csrf, { headers: origin })).ok, true);
+  blocked(csrf.check(req(csrf, { headers: origin, headerToken: null })), 'missing header token');
+  blocked(csrf.check(req(csrf, { headers: origin, cookieToken: null })), 'missing cookie token');
+  blocked(csrf.check(req(csrf, { headers: origin, headerToken: '' })), 'empty header token');
+  blocked(csrf.check(req(csrf, { headers: origin, cookieToken: 'garbage' })), 'header valid but cookie differs');
+  blocked(csrf.check(req(csrf, { headers: origin, cookieToken: csrf.issueToken('s1').slice(1) })), 'cookie of different length');
+  blocked(csrf.check(req(csrf, { headers: origin, headerToken: 'x'.repeat(200) })), 'long junk header does not throw');
+  blocked(csrf.check({ method: 'POST', headers: { ...origin, '{{header_name}}': hmac }, cookies: { '{{cookie_name}}': hmac } }), 'no session id at all');
+
+  // A header object with .get() is accepted too.
+  const viaHeaders = csrf.check({ method: 'POST', headers: new Headers({ origin: ORIGIN, '{{header_name}}': hmac }), cookies: { sid: 's1', '{{cookie_name}}': hmac } });
+  assert.equal(viaHeaders.ok, true);
+  // sessionId may be given explicitly instead of via the cookie.
+  assert.equal(csrf.check({ method: 'POST', sessionId: 's1', headers: { ...origin, '{{header_name}}': hmac }, cookies: { '{{cookie_name}}': hmac } }).ok, true);
+
+  const { createCsrfGuard } = await load();
+  assert.throws(() => createCsrfGuard({ secret: 'short', allowedOrigins: [ORIGIN] }), RangeError);
+  assert.throws(() => createCsrfGuard({ secret: SECRET, allowedOrigins: [] }), RangeError);
+});
+
+test('rejects-forged-or-cross-session-token: tokens for another session, secret, or tampered fail', async () => {
+  const { createHmac } = await import('node:crypto');
+  const csrf = await make();
+  assert.equal(csrf.issueToken('s1'), createHmac('sha256', SECRET).update('s1').digest('hex'), 'token is hex HMAC-SHA256(secret, sessionId)');
+  const other = await make({ secret: 'another-secret-9876543210' });
+  const origin = { origin: ORIGIN };
+  const agree = (token) => csrf.check(req(csrf, { sid: 's1', headers: origin, token }));
+
+  assert.equal(agree(csrf.issueToken('s1')).ok, true);
+  assert.notEqual(csrf.issueToken('s1'), csrf.issueToken('s2'), 'tokens are bound to the session id');
+  blocked(agree(csrf.issueToken('s2')), 'token minted for another session, header and cookie agree');
+  blocked(agree(other.issueToken('s1')), 'token minted under another secret');
+  const good = csrf.issueToken('s1');
+  blocked(agree(`${good.slice(0, -1)}${good.endsWith('0') ? '1' : '0'}`), 'last character flipped');
+  blocked(agree(good.toUpperCase()), 'case-changed token');
+  blocked(agree(`${good}0`), 'token with extra suffix');
+  blocked(agree('abc'), 'arbitrary agreeing value');
+  blocked(agree(' '), 'blank agreeing value');
+});

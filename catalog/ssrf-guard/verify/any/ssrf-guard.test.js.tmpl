@@ -1,0 +1,159 @@
+// Behavior tests for ability ssrf-guard "{{name}}". Generated from a package template.
+// No network: DNS and the connector are injected.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+const load = () => import(pathToFileURL(path.resolve(process.cwd(), '{{component}}')).href);
+
+const PUBLIC = '93.184.216.34';
+const ok = (status = 200, headers = {}) => new Response(status === 204 || status >= 300 && status < 400 ? null : 'ok', { status, headers });
+function harness(createSafeFetch, { dns = { 'example.test': [PUBLIC] }, respond = () => ok(), allowedPorts = [80, 443], ...opts } = {}) {
+  const lookups = [];
+  const connects = [];
+  const safeFetch = createSafeFetch({
+    ...opts,
+    allowedPorts,
+    lookup: async (host) => {
+      lookups.push(host);
+      const list = dns[host];
+      if (!list) throw Object.assign(new Error('ENOTFOUND'), { code: 'ENOTFOUND' });
+      return (typeof list === 'function' ? list(lookups.length) : list).map((address) => ({ address, family: address.includes(':') ? 6 : 4 }));
+    },
+    connect: async (req) => { connects.push(req); return respond(req, connects.length); },
+  });
+  return { safeFetch, lookups, connects };
+}
+const refused = (p) => assert.rejects(p, (e) => e.code === 'SSRF_BLOCKED');
+
+test('blocks-private-destinations: refuses private, loopback, metadata, mapped, and odd-form IPv4 hosts', async () => {
+  const { createSafeFetch, safeFetch: shared } = await load();
+  assert.equal(typeof createSafeFetch, 'function', '{{component}} must export createSafeFetch()');
+  assert.equal(typeof shared, 'function');
+
+  const bad = [
+    '127.0.0.1', '127.1.2.3', '10.0.0.5', '172.16.0.1', '172.31.255.255', '192.168.1.1', '169.254.169.254',
+    '0.0.0.0', '100.64.0.1', '224.0.0.1', '255.255.255.255',
+    '::1', '::', 'fe80::1', 'fc00::1', 'fd12:3456::1', 'ff02::1', '::ffff:127.0.0.1', '::ffff:7f00:1', '::ffff:a9fe:a9fe', '::ffff:10.0.0.1',
+  ];
+  for (const address of bad) {
+    const h = harness(createSafeFetch, { dns: { 'evil.test': [address] } });
+    await refused(h.safeFetch('http://evil.test/'));
+    assert.equal(h.connects.length, 0, `${address} must never be connected to`);
+  }
+  for (const address of ['172.15.255.255', '172.32.0.1', '100.63.255.255', '100.128.0.1', '8.8.8.8', '2606:4700:4700::1111', '::ffff:8.8.8.8']) {
+    const h = harness(createSafeFetch, { dns: { 'good.test': [address] } });
+    assert.equal((await h.safeFetch('http://good.test/')).status, 200, `${address} is public and must be allowed`);
+  }
+
+  // One bad address among good ones is enough to refuse.
+  const mixed = harness(createSafeFetch, { dns: { 'mixed.test': [PUBLIC, '127.0.0.1'] } });
+  await refused(mixed.safeFetch('http://mixed.test/'));
+  assert.equal(mixed.connects.length, 0);
+
+  // Literal and alternate IPv4 notations, plus localhost.
+  for (const url of [
+    'http://127.0.0.1/', 'http://2130706433/', 'http://0x7f.1/', 'http://0177.0.0.1/', 'http://127.1/',
+    'http://[::1]/', 'http://[::ffff:127.0.0.1]/', 'http://[::ffff:a9fe:a9fe]/', 'http://169.254.169.254/latest/meta-data/',
+    'http://localhost/', 'http://app.localhost/',
+  ]) {
+    const h = harness(createSafeFetch, { dns: {} });
+    await refused(h.safeFetch(url));
+    assert.equal(h.connects.length, 0, `${url} must be refused before connecting`);
+  }
+});
+
+test('pins-resolved-ip: connects to the vetted address after one lookup and keeps the Host header', async () => {
+  const { createSafeFetch } = await load();
+  // A rebinding resolver: public on the first answer, loopback on every later one.
+  const h = harness(createSafeFetch, { dns: { 'rebind.test': (n) => (n === 1 ? [PUBLIC] : ['127.0.0.1']) } });
+  const res = await h.safeFetch('http://rebind.test/hook?x=1', { method: 'POST', body: 'payload', headers: { 'content-type': 'text/plain' } });
+  assert.equal(res.status, 200);
+  assert.deepEqual(h.lookups, ['rebind.test'], 'exactly one DNS lookup per hop');
+  assert.equal(h.connects.length, 1);
+  const c = h.connects[0];
+  assert.equal(c.address, PUBLIC, 'connection must go to the vetted IP');
+  assert.equal(c.family, 4);
+  assert.equal(c.url.hostname, 'rebind.test');
+  assert.equal(c.headers.host, 'rebind.test');
+  assert.equal(c.method, 'POST');
+  assert.equal(c.body, 'payload');
+  assert.equal(c.headers['content-type'], 'text/plain');
+
+  const withPort = harness(createSafeFetch, { allowedPorts: [8443] });
+  await withPort.safeFetch('https://example.test:8443/x');
+  assert.equal(withPort.connects[0].headers.host, 'example.test:8443');
+  assert.equal(withPort.connects[0].address, PUBLIC);
+});
+
+test('rechecks-redirects: follows manually, re-validates each hop, and caps hops', async () => {
+  const { createSafeFetch, safeFetch: shared } = await load();
+  assert.equal(shared.maxRedirects, {{max_redirects}});
+
+  // Public -> public works and re-resolves the new host.
+  const chain = harness(createSafeFetch, {
+    dns: { 'a.test': [PUBLIC], 'b.test': ['93.184.216.35'] },
+    respond: (req) => (req.url.hostname === 'a.test' ? ok(302, { location: 'http://b.test/final' }) : ok(200)),
+  });
+  assert.equal((await chain.safeFetch('http://a.test/')).status, 200);
+  assert.equal(chain.connects[1].address, '93.184.216.35');
+  assert.equal(chain.connects[1].headers.host, 'b.test');
+
+  // Redirect to private targets is refused and never connected to.
+  for (const location of ['http://127.0.0.1/admin', 'http://169.254.169.254/latest/meta-data/', 'http://internal.test/', 'http://2130706433/']) {
+    const h = harness(createSafeFetch, {
+      dns: { 'a.test': [PUBLIC], 'internal.test': ['10.0.0.9'] },
+      respond: (req) => (req.url.hostname === 'a.test' ? ok(301, { location }) : ok(200)),
+    });
+    await refused(h.safeFetch('http://a.test/'));
+    assert.equal(h.connects.length, 1, `redirect to ${location} must not be connected to`);
+  }
+
+  // Hop cap: maxRedirects = 2 allows exactly 2 redirects.
+  const loop = harness(createSafeFetch, { maxRedirects: 2, respond: () => ok(302, { location: 'http://example.test/again' }) });
+  await refused(loop.safeFetch('http://example.test/'));
+  assert.equal(loop.connects.length, 3);
+  const twoHops = harness(createSafeFetch, { maxRedirects: 2, respond: (_r, n) => (n < 3 ? ok(307, { location: '/n' + n }) : ok(200)) });
+  assert.equal((await twoHops.safeFetch('http://example.test/')).status, 200);
+
+  // redirect: 'manual' returns the redirect response untouched.
+  const manual = harness(createSafeFetch, { respond: () => ok(302, { location: 'http://127.0.0.1/' }) });
+  assert.equal((await manual.safeFetch('http://example.test/', { redirect: 'manual' })).status, 302);
+
+  // Cross-origin redirects drop credentials; 303 becomes a body-less GET.
+  const creds = harness(createSafeFetch, {
+    dns: { 'a.test': [PUBLIC], 'b.test': [PUBLIC] },
+    respond: (req) => (req.url.hostname === 'a.test' ? ok(303, { location: 'http://b.test/' }) : ok(200)),
+  });
+  await creds.safeFetch('http://a.test/', { method: 'POST', body: 'x', headers: { authorization: 'Bearer t', cookie: 's=1' } });
+  assert.equal(creds.connects[1].method, 'GET');
+  assert.equal(creds.connects[1].body, null);
+  assert.equal(creds.connects[1].headers.authorization, undefined);
+  assert.equal(creds.connects[1].headers.cookie, undefined);
+});
+
+test('restricts-scheme-and-port: only http/https on allowed ports without embedded credentials', async () => {
+  const { createSafeFetch, safeFetch: shared } = await load();
+  assert.deepEqual(shared.allowedPorts, [{{http_port}}, {{tls_port}}]);
+
+  const h = harness(createSafeFetch);
+  for (const url of [
+    'file:///etc/passwd', 'ftp://example.test/x', 'gopher://example.test/', 'data:text/plain,hi', 'javascript:alert(1)',
+    'http://user:pass@example.test/', 'http://user@example.test/', 'https://:secret@example.test/',
+    'http://example.test:22/', 'http://example.test:6379/', 'https://example.test:8080/', 'not a url', '',
+  ]) {
+    await refused(h.safeFetch(url));
+  }
+  assert.equal(h.connects.length, 0);
+  assert.deepEqual(h.lookups, [], 'rejected URLs must not even trigger DNS');
+
+  assert.equal((await h.safeFetch('http://example.test/')).status, 200);
+  assert.equal((await h.safeFetch('https://example.test/')).status, 200);
+  assert.equal((await h.safeFetch('http://example.test:80/')).status, 200);
+  await refused(h.safeFetch('http://example.test:8080/'));
+
+  const custom = harness(createSafeFetch, { allowedPorts: [8080] });
+  assert.equal((await custom.safeFetch('http://example.test:8080/')).status, 200);
+  await refused(custom.safeFetch('http://example.test/'));
+});

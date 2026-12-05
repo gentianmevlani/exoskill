@@ -1,0 +1,128 @@
+// Behavior tests for ability session-cookie "{{name}}". Generated from a package template.
+// No wall clock: the monotonic clock and storage are injected.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+const load = () => import(pathToFileURL(path.resolve(process.cwd(), '{{component}}')).href);
+
+const MIN = 60 * 1000;
+const HOUR = 60 * MIN;
+const clock = () => { let t = 5000; const now = () => t; now.advance = (ms) => { t += ms; }; return now; };
+const sha256Hex = (bytes) => crypto.createHash('sha256').update(bytes).digest('hex');
+async function make(opts = {}) {
+  const { createSessionStore } = await load();
+  assert.equal(typeof createSessionStore, 'function', '{{component}} must export createSessionStore()');
+  const now = clock();
+  const storage = new Map();
+  return { store: createSessionStore({ now, storage, ...opts }), now, storage };
+}
+
+test('stores-only-digests: storage keys are SHA-256 digests of the 32-byte token and the raw token is never stored', async () => {
+  const { store, storage } = await make();
+  const a = store.create('u1', { role: 'member' });
+  const b = store.create('u2');
+  assert.notEqual(a, b);
+  for (const token of [a, b]) {
+    const bytes = Buffer.from(token, 'base64url');
+    assert.equal(bytes.length, 32, 'token is 32 random bytes');
+    assert.ok(storage.has(sha256Hex(bytes)), 'storage is keyed by the SHA-256 digest of the token bytes');
+  }
+  assert.equal(storage.size, 2);
+  assert.ok([...storage.keys()].every((k) => /^[0-9a-f]{64}$/.test(k)));
+  const dump = JSON.stringify([...storage.entries()]);
+  assert.ok(!dump.includes(a) && !dump.includes(b), 'raw tokens must not appear anywhere in storage');
+  assert.ok(!dump.includes(Buffer.from(a, 'base64url').toString('hex')), 'nor their hex form');
+
+  assert.equal(store.get(a).userId, 'u1');
+  assert.deepEqual(store.get(a).data, { role: 'member' });
+  assert.equal(store.get('nope'), null);
+  assert.equal(store.get(''), null);
+  assert.equal(store.get(undefined), null);
+  assert.equal(store.get(sha256Hex(Buffer.from(a, 'base64url'))), null, 'the digest itself is not a usable token');
+  assert.equal(store.destroy(a).includes('Max-Age=0'), true);
+  assert.equal(store.get(a), null);
+  assert.equal(storage.size, 1);
+});
+
+test('enforces-idle-and-absolute-expiry: idle timeout refreshes on get, absolute lifetime is never extended', async () => {
+  const { store, now, storage } = await make();
+  assert.equal(store.idleMs, {{idle_minutes}} * MIN);
+  assert.equal(store.absoluteMs, {{absolute_hours}} * HOUR);
+
+  // Idle: activity inside the window keeps the session; silence past it ends it and clears storage.
+  const t1 = store.create('u1');
+  now.advance(store.idleMs - 1);
+  assert.equal(store.get(t1).userId, 'u1', 'just inside the idle window');
+  now.advance(store.idleMs - 1);
+  assert.equal(store.get(t1).userId, 'u1', 'get refreshed the idle window');
+  now.advance(store.idleMs);
+  assert.equal(store.get(t1), null, 'idle for the full window');
+  assert.equal(storage.size, 0, 'expired session is removed');
+
+  // Absolute: constant activity cannot outlive the absolute lifetime.
+  const t2 = store.create('u2');
+  const start = now();
+  const step = Math.floor(store.idleMs / 2);
+  while (now() - start + step < store.absoluteMs) { now.advance(step); assert.ok(store.get(t2), 'still alive before the absolute deadline'); }
+  now.advance(store.absoluteMs - (now() - start));
+  assert.equal(store.get(t2), null, 'absolute lifetime reached despite activity');
+
+  // Custom limits are honoured, and rotation does not extend the absolute deadline.
+  const small = await make({ idleMs: 1000, absoluteMs: 3000 });
+  const t3 = small.store.create('u3');
+  small.now.advance(900);
+  const t4 = small.store.rotate(t3);
+  small.now.advance(900);
+  assert.ok(small.store.get(t4));
+  small.now.advance(900);
+  assert.ok(small.store.get(t4));
+  small.now.advance(300);
+  assert.equal(small.store.get(t4), null, 'rotated session still dies at the original absolute deadline');
+  const { createSessionStore } = await load();
+  assert.throws(() => createSessionStore({ idleMs: 0 }), RangeError);
+});
+
+test('rotates-on-privilege-change: rotate issues a new token, kills the old one, and keeps the data', async () => {
+  const { store, storage } = await make();
+  const old = store.create('u1', { role: 'member', cart: [1, 2] });
+  const next = store.rotate(old);
+  assert.equal(typeof next, 'string');
+  assert.notEqual(next, old);
+  assert.equal(store.get(old), null, 'old token is invalid immediately');
+  const s = store.get(next);
+  assert.equal(s.userId, 'u1');
+  assert.deepEqual(s.data, { role: 'member', cart: [1, 2] });
+  assert.equal(storage.size, 1, 'old entry is removed, not left behind');
+  assert.equal(store.rotate(old), null, 'cannot rotate a dead token');
+  assert.equal(store.rotate('nope'), null);
+  const again = store.rotate(next);
+  assert.equal(store.get(next), null);
+  assert.equal(store.get(again).userId, 'u1');
+});
+
+test('secure-cookie-attributes: HttpOnly, Secure, SameSite=Lax, Path=/, bounded Max-Age, and Max-Age=0 on destroy', async () => {
+  const { store, now } = await make();
+  assert.equal(store.cookieName, '{{cookie_name}}');
+  const token = store.create('u1');
+  const attrs = (header) => header.split('; ').slice(1);
+  const c = store.cookie(token);
+  assert.equal(c.split('; ')[0], `{{cookie_name}}=${token}`);
+  for (const a of ['HttpOnly', 'Secure', 'SameSite=Lax', 'Path=/']) assert.ok(attrs(c).includes(a), `cookie must include ${a}: ${c}`);
+  assert.ok(!/SameSite=(None|Strict)/.test(c));
+  assert.ok(!/Domain=/i.test(c), 'host-only cookie');
+  const maxAge = Number(/Max-Age=(\d+)/.exec(c)?.[1]);
+  assert.ok(Number.isInteger(maxAge) && maxAge > 0 && maxAge <= {{absolute_hours}} * 3600, `Max-Age ${maxAge} must be within the absolute lifetime`);
+
+  now.advance(HOUR);
+  const later = Number(/Max-Age=(\d+)/.exec(store.cookie(token))[1]);
+  assert.ok(later <= maxAge - 3599, 'Max-Age shrinks as the absolute deadline approaches');
+
+  for (const cleared of [store.destroy(token), store.cookie(null)]) {
+    assert.ok(cleared.startsWith('{{cookie_name}}=;'), cleared);
+    assert.ok(attrs(cleared).includes('Max-Age=0'), cleared);
+    for (const a of ['HttpOnly', 'Secure', 'SameSite=Lax', 'Path=/']) assert.ok(attrs(cleared).includes(a), `clearing cookie must include ${a}`);
+  }
+});

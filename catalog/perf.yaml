@@ -1,0 +1,12 @@
+ability: perf
+kind: agent
+summary: "Measure-first performance skill: baseline, one change per measurement, Core Web Vitals and query targets, N+1/index/bundle fixes, re-measure and report both numbers."
+tags: [performance, review]
+source: https://github.com/Ship-gate/exoskill
+detect:
+  claude: [{ skill: perf }]
+  codex: [{ skill: perf }]
+install:
+  any:
+    - npx -y skills add https://github.com/Ship-gate/exoskill --skill perf
+notes: Merges web-vitals-profiling and query-bundle-optimization workflows; see skills/perf/NOTICE.md.

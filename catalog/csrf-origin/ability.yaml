@@ -1,0 +1,32 @@
+ability: csrf-origin
+version: 0.1.0
+kind: code
+summary: CSRF guard for cookie-session apps that blocks cross-site mutations by Sec-Fetch-Site and Origin, and requires a session-bound HMAC double-submit token compared in constant time.
+tags: [api, security, csrf, sessions]
+params:
+  name:        { required: true, describe: "short name of the cookie-session app or area, e.g. dashboard or admin" }
+  component:   { default: "src/{{name}}.csrf-origin.js", describe: "where the shipped guard is written" }
+  header_name: { default: x-csrf-token, describe: "request header that carries the double-submit token" }
+  cookie_name: { default: csrf-token, describe: "cookie that carries the double-submit token" }
+behaviors:
+  - id: safe-methods-pass
+    kind: adds
+    says: GET, HEAD, and OPTIONS requests are never blocked, whatever their headers.
+  - id: rejects-cross-site
+    kind: adds
+    says: "POST, PUT, PATCH, and DELETE are rejected when Sec-Fetch-Site is cross-site, or when Origin (falling back to the Referer origin) is present and not an allowed origin; with neither Origin nor Sec-Fetch-Site the request is rejected unless it carries a valid token."
+  - id: requires-valid-double-submit-token
+    kind: adds
+    says: "Mutations need the {{header_name}} header to equal the {{cookie_name}} cookie, and the token must be an HMAC-SHA256 under the configured secret bound to the session id, compared with crypto.timingSafeEqual after a length check."
+  - id: rejects-forged-or-cross-session-token
+    kind: adds
+    says: A token minted for another session, minted under another secret, or tampered with is rejected even when the header and cookie agree.
+invariants:
+  - id: no-samesite-none-without-secure
+    says: "Modules under src/ do not set a SameSite=None cookie without the Secure attribute."
+anchors:
+  guard: { kind: symbol, name: createCsrfGuard, file: "{{component}}" }
+provides:
+  any:
+    - { from: files/csrf-origin.js.tmpl, to: "{{component}}" }
+skill: "ability:csrf-origin@{{name}}"

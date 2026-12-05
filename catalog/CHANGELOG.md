@@ -79,4 +79,39 @@ Hashes are sha256 of each package's `ability.yaml` (the file installs pin byte-f
 |---|---|---|---|
 | 0.1.0 | f2e26bfefc7d037480a042b4dd2a4fc4b8c31dcc3219811797b8b25c0637ecf3 | 2026-12-03 | First version. Any stack. Component `createRetryPolicy` / `retryPolicy` (bounded exponential backoff with jitter, transient-only retry, preserved idempotency key). No invariants. |
 
+## ssrf-guard
+| Version | ability.yaml sha256 | Date | Change |
+|---|---|---|---|
+| 0.1.0 | 0b52d8f4a184a813d19ff2d915eb29e3d5a80ee6c5fc01265bba4d6a73f0b1c7 | 2026-12-03 | First version. Any stack. Component `createSafeFetch` (DNS resolved upfront, private/loopback/link-local/metadata/IPv4-mapped destinations refused, vetted IP pinned, every redirect re-validated, scheme and port restricted). Check flags raw outbound calls. |
+
+## secret-redaction
+| Version | ability.yaml sha256 | Date | Change |
+|---|---|---|---|
+| 0.1.0 | 266c6b4b5550b6f89f91ed10e525a0f7171d36ef4374389f951c6640540039ce | 2026-12-03 | First version. Any stack. Component `createRedactor` (sensitive keys and secret-shaped strings masked, cycle-safe, non-mutating). Check flags logging raw headers or `process.env`. |
+
+## circuit-breaker
+| Version | ability.yaml sha256 | Date | Change |
+|---|---|---|---|
+| 0.1.0 | d8d1dc4dc232632b42e97d7990007c41640711c8fe0e31bc8096ff39bd2c9fe1 | 2026-12-03 | First version. Any stack. Component `createCircuitBreaker` (closed/open/half-open over an injectable monotonic clock, bounded half-open probes, fail-fast `CIRCUIT_OPEN`). No invariants. |
+
+## csrf-origin
+| Version | ability.yaml sha256 | Date | Change |
+|---|---|---|---|
+| 0.1.0 | 7b957913d9824b93a393f1e09603cb2808e8eb9d40462f6543d6ba7af3119b12 | 2026-12-03 | First version. Any stack. Component `createCsrfGuard` / `issueToken` (safe methods pass, cross-site Origin/Sec-Fetch-Site rejected, session-bound HMAC double-submit token compared in constant time). Check flags `SameSite=None` cookies without `Secure`. |
+
+## session-cookie
+| Version | ability.yaml sha256 | Date | Change |
+|---|---|---|---|
+| 0.1.0 | ce4e1ab7b946f2ee197dd80e59723da71bdffbedc5b6dc5d03d1f4d2714c031b | 2026-12-03 | First version. Any stack. Component `createSessionStore` (SHA-256 token digests at rest, idle + absolute expiry on a monotonic clock, rotation invalidates the old token, `HttpOnly; Secure; SameSite=Lax`). Check flags raw tokens used as storage keys. |
+
+## job-lease
+| Version | ability.yaml sha256 | Date | Change |
+|---|---|---|---|
+| 0.1.0 | f1d1f240851dd53c6af69b46ccc3ff1e6ace926cf04007a07132185ee834d20e | 2026-12-03 | First version. Any stack. Component `createLeaseStore` (exclusive claim, strictly increasing fencing token, stale holders rejected, heartbeat extends; compare-and-set is the atomicity point). No invariants. |
+
+## feature-flag
+| Version | ability.yaml sha256 | Date | Change |
+|---|---|---|---|
+| 0.1.0 | 5d6e125195671f837a2193192a42ebfeeefe81f39140fd685997cdeec693dc2e | 2026-12-03 | First version. Any stack. Component `createFlags` (kill switch wins, allowlist always on, deterministic SHA-256 bucketing over 0..10000 bps, monotonic rollout, unknown flags fail closed). No invariants. |
+
 Rule from now on: any change to a package's ability.yaml, checks or templates bumps its version and adds a row here.

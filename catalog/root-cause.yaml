@@ -1,0 +1,12 @@
+ability: root-cause
+kind: agent
+summary: "Scientific debugging skill: failing test first, one hypothesis at a time, fix at the first wrong hop, no symptom-masking, sibling call-site sweep."
+tags: [debugging, review]
+source: https://github.com/Ship-gate/exoskill
+detect:
+  claude: [{ skill: root-cause }]
+  codex: [{ skill: root-cause }]
+install:
+  any:
+    - npx -y skills add https://github.com/Ship-gate/exoskill --skill root-cause
+notes: Merges the owner's systematic-debugging and root-cause-tracing workflows; see skills/root-cause/NOTICE.md.

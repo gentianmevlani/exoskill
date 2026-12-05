@@ -1,0 +1,28 @@
+ability: job-lease
+version: 0.1.0
+kind: code
+summary: Worker lease with fencing tokens so a stalled background job is never executed twice, with an injectable monotonic clock and a compare-and-set storage seam.
+tags: [jobs, reliability, concurrency]
+params:
+  name:      { required: true, describe: "short name of the job queue, e.g. emails or imports" }
+  component: { default: "src/{{name}}.job-lease.js", describe: "where the shipped lease store is written" }
+  lease_ms:  { default: 30000, describe: "how long a claim or heartbeat keeps a lease alive" }
+behaviors:
+  - id: exclusive-claim
+    kind: adds
+    says: "While a lease is live, a second claim of the same job by any worker returns null."
+  - id: expired-lease-reclaimable-with-higher-fence
+    kind: adds
+    says: "After the {{lease_ms}} ms lease expires another worker can claim the job; every successful claim returns a strictly increasing fencing token."
+  - id: stale-holder-rejected
+    kind: adds
+    says: "heartbeat and complete with an old fencing token, or after expiry, are rejected and leave state unchanged, so a stalled worker can neither complete nor extend."
+  - id: heartbeat-extends
+    kind: adds
+    says: "A valid heartbeat moves expiry forward from now; a completed job can never be claimed again."
+invariants: []
+anchors:
+  lease: { kind: symbol, name: createLeaseStore, file: "{{component}}" }
+provides:
+  any:
+    - { from: files/job-lease.js.tmpl, to: "{{component}}" }

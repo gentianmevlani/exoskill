@@ -1,0 +1,65 @@
+// Behavior tests for ability feature-flag "{{name}}". Generated from a package template.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+const load = () => import(pathToFileURL(path.resolve(process.cwd(), '{{component}}')).href);
+const actors = (n) => Array.from({ length: n }, (_, i) => `actor-${i}`);
+const expected = (flag, actor) => createHash('sha256').update(`${flag}:${actor}`).digest().readUInt32BE(0) % 10000;
+
+test('kill-switch-wins: enabled:false is off for everyone, unknown flags are off', async () => {
+  const { createFlags } = await load();
+  assert.equal(typeof createFlags, 'function', '{{component}} must export createFlags()');
+  const f = createFlags({ off: { enabled: false, allow: ['vip'], rolloutBps: 10000 }, on: { enabled: true, rolloutBps: 10000 } });
+  assert.equal(f.isEnabled('off', 'vip'), false, 'allowlist must not beat the kill switch');
+  for (const a of actors(50)) assert.equal(f.isEnabled('off', a), false);
+  assert.equal(f.isEnabled('on', 'anyone'), true);
+  assert.equal(f.isEnabled('missing', 'vip'), false, 'unknown flag fails closed');
+});
+
+test('allowlist-always-on: allowlisted actors are on regardless of rollout', async () => {
+  const { createFlags } = await load();
+  const f = createFlags({ x: { enabled: true, allow: ['vip', 'ops'], rolloutBps: 0 } });
+  assert.equal(f.isEnabled('x', 'vip'), true);
+  assert.equal(f.isEnabled('x', 'ops'), true);
+  assert.equal(f.isEnabled('x', 'stranger'), false);
+  const g = createFlags({ x: { enabled: true, allow: ['vip'] } });
+  assert.equal(g.isEnabled('x', 'vip'), true, 'rolloutBps is optional');
+  assert.equal(g.isEnabled('x', 'stranger'), false);
+});
+
+test('deterministic-bucketing: SHA-256 bucket, stable across calls and instances, independent per flag', async () => {
+  const { createFlags } = await load();
+  const def = (bps) => ({ enabled: true, rolloutBps: bps });
+  const a = createFlags({ f1: def(5000), f2: def(5000) });
+  const b = createFlags({ f1: def(5000), f2: def(5000) });
+  let differ = 0;
+  for (const actor of actors(300)) {
+    const want = expected('f1', actor) < 5000;
+    assert.equal(a.isEnabled('f1', actor), want, `bucket formula for ${actor}`);
+    assert.equal(a.isEnabled('f1', actor), a.isEnabled('f1', actor));
+    assert.equal(a.isEnabled('f1', actor), b.isEnabled('f1', actor));
+    if (a.isEnabled('f1', actor) !== a.isEnabled('f2', actor)) differ++;
+  }
+  assert.ok(differ > 50, 'different flags must bucket independently');
+});
+
+test('rollout-bounds-and-monotonic: 0 and 10000 are the extremes, share tracks bps, raising never turns anyone off', async () => {
+  const { createFlags } = await load();
+  const sample = actors(2000);
+  const set = (bps) => {
+    const f = createFlags({ r: { enabled: true, allow: ['vip'], rolloutBps: bps } });
+    return new Set(sample.filter((a) => f.isEnabled('r', a)));
+  };
+  assert.equal(set(0).size, 0, '0 bps enables nobody');
+  assert.equal(set(10000).size, sample.length, '10000 bps enables everybody');
+  const s10 = set(1000), s20 = set(2000);
+  assert.ok(Math.abs(s10.size / sample.length - 0.1) < 0.03, `10% share, got ${s10.size / sample.length}`);
+  assert.ok(Math.abs(s20.size / sample.length - 0.2) < 0.03, `20% share, got ${s20.size / sample.length}`);
+  for (const a of s10) assert.ok(s20.has(a), 'actors enabled at 10% must stay enabled at 20%');
+  assert.throws(() => createFlags({ r: { enabled: true, rolloutBps: 10001 } }));
+  assert.throws(() => createFlags({ r: { enabled: true, rolloutBps: -1 } }));
+  assert.throws(() => createFlags({ r: { enabled: true, rolloutBps: 12.5 } }));
+});

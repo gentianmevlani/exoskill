@@ -1,0 +1,27 @@
+ability: feature-flag
+version: 0.1.0
+kind: code
+summary: Feature flags with a kill switch, an actor allowlist, and deterministic SHA-256 percentage rollout that fails closed on unknown flags.
+tags: [api, rollout, reliability]
+params:
+  name:      { required: true, describe: "short name of the flag set, e.g. checkout or billing" }
+  component: { default: "src/{{name}}.feature-flag.js", describe: "where the shipped flag evaluator is written" }
+behaviors:
+  - id: kill-switch-wins
+    kind: adds
+    says: "A flag with enabled:false is off for everyone, including allowlisted actors; an unknown flag is off (fail closed)."
+  - id: allowlist-always-on
+    kind: adds
+    says: "Allowlisted actors get true while the flag is enabled, regardless of rolloutBps."
+  - id: deterministic-bucketing
+    kind: adds
+    says: "bucket = first 4 bytes of SHA-256(flagName:actorId) as uint32 mod 10000, enabled iff bucket < rolloutBps; the answer is identical on every call and across instances, and different flags bucket independently."
+  - id: rollout-bounds-and-monotonic
+    kind: adds
+    says: "0 bps enables nobody (except the allowlist), 10000 enables everybody, the enabled share tracks bps, and raising rolloutBps never turns an enabled actor off."
+invariants: []
+anchors:
+  flags: { kind: symbol, name: createFlags, file: "{{component}}" }
+provides:
+  any:
+    - { from: files/feature-flag.js.tmpl, to: "{{component}}" }

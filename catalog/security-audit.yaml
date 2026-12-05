@@ -1,0 +1,12 @@
+ability: security-audit
+kind: agent
+summary: "Boundary-by-boundary launch audit (authn, IDOR, SSRF, SQL, secrets, rate limits, idempotency, webhooks, CSRF, uploads) with a findings table mapped to ExoSkill and Jarix installs."
+tags: [security, review]
+source: https://github.com/Ship-gate/exoskill
+detect:
+  claude: [{ skill: security-audit }]
+  codex: [{ skill: security-audit }]
+install:
+  any:
+    - npx -y skills add https://github.com/Ship-gate/exoskill --skill security-audit
+notes: Merges trust-boundary-audit and launch-security-checklist; report-only, naming ExoSkill abilities and Jarix kernels as fixes. See skills/security-audit/NOTICE.md.

@@ -1,0 +1,30 @@
+ability: circuit-breaker
+version: 0.1.0
+kind: code
+summary: Fails fast when an outbound dependency is down, with a closed/open/half-open breaker, single-probe recovery, and an injectable monotonic clock.
+tags: [api, reliability, resilience]
+params:
+  name:               { required: true, describe: "short name of the outbound dependency, e.g. billing or webhooks" }
+  component:          { default: "src/{{name}}.circuit-breaker.js", describe: "where the shipped circuit breaker is written" }
+  failure_threshold:  { default: 5, describe: "consecutive failures that open the breaker" }
+  reset_timeout_ms:   { default: 30000, describe: "how long the breaker stays open before allowing a probe" }
+  half_open_max_calls: { default: 1, describe: "maximum concurrent probe calls while half-open" }
+behaviors:
+  - id: opens-after-threshold
+    kind: adds
+    says: "The breaker moves from closed to open after {{failure_threshold}} consecutive failures; a success while closed resets the count."
+  - id: fails-fast-when-open
+    kind: adds
+    says: "While open, calls are rejected immediately with a CIRCUIT_OPEN error and the wrapped function is never invoked."
+  - id: half-open-probe
+    kind: adds
+    says: "After {{reset_timeout_ms}} ms the breaker goes half-open and admits at most {{half_open_max_calls}} concurrent probe call(s); extra concurrent calls are rejected fast."
+  - id: probe-outcome-decides
+    kind: adds
+    says: "A successful probe closes the breaker and resets counts; a failed probe re-opens it and restarts the reset timeout."
+invariants: []
+anchors:
+  breaker: { kind: symbol, name: createCircuitBreaker, file: "{{component}}" }
+provides:
+  any:
+    - { from: files/circuit-breaker.js.tmpl, to: "{{component}}" }
