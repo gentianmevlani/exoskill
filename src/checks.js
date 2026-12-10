@@ -14,16 +14,16 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import YAML from 'yaml';
-import { createRequire } from 'node:module';
+import { resolveOptional, missingMessage } from './optional-deps.js';
 import { globToRegExp } from './route.js';
 
-// @ast-grep/napi is CommonJS with a native binary; load it lazily so routing and
-// regex checks still work when it is not installed.
-const require = createRequire(import.meta.url);
+// @ast-grep/napi is an optional peer (a ~40 MB native binary); load it lazily so routing and
+// regex checks still work without it. AST checks then fail validation with an install hint.
 let napi = null;
 function astGrep() {
   if (napi === null) {
-    try { napi = require('@ast-grep/napi'); } catch { napi = false; }
+    const found = resolveOptional('@ast-grep/napi');
+    try { napi = found ? found.require('@ast-grep/napi') : false; } catch { napi = false; }
   }
   return napi || null;
 }
@@ -103,6 +103,7 @@ export function validateCheck(check) {
   const { bad, good } = check.examples || {};
   if (!check.rule && !check.regex) return { ok: false, reason: 'no rule or regex' };
   if (!bad || !good) return { ok: false, reason: 'needs examples.bad and examples.good' };
+  if (check.rule && !astGrep()) return { ok: false, reason: missingMessage('@ast-grep/napi', 'this AST check') };
   try {
     if (check.regex) new RegExp(check.regex);
     if (runCheck(check, String(bad)).length === 0) return { ok: false, reason: 'does not fire on its bad example' };

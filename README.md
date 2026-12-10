@@ -40,6 +40,8 @@ exoskill verify rate-limit@api
 
 A `PASS` for `rate-limit@api` covers requests within the limit, retry timing, recovery after the window expires, and separate budgets for different keys. Use the component in a request handler by passing it a key such as an authenticated account ID.
 
+You may see `PASS WITH UNKNOWNS` instead. The checks that ran all passed, and the report lists what ExoSkill could not establish. The most common case: your `package.json` or lockfile changed since the last commit, so the before-install proof ran against your current `node_modules`. Commit and verify again, or add `--strict` to treat unknowns as failure.
+
 ```js
 import { limiter } from './src/api.rate-limit.js';
 
@@ -47,6 +49,10 @@ const { allowed, remaining, retryAfterMs } = limiter.check('account-42');
 ```
 
 Run `exoskill status rate-limit@api` to inspect the installation. Run `verify` again after changing the code. For an empty-project walkthrough, scope selection, CI exit codes, and troubleshooting, see the [CLI guide](https://github.com/Ship-gate/exoskill/blob/main/docs/cli.md).
+
+### Optional tools
+
+AST-based checks use `@ast-grep/napi`, and the frontend audit uses `playwright-core`. Neither installs by default, which keeps `npx exoskill` around 5 MB. When an ability needs one, ExoSkill names the exact install command, for example `npm i -D @ast-grep/napi@0.33.0`.
 
 ## Connect an agent
 
