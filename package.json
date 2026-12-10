@@ -26,8 +26,7 @@
     "exoskill": "src/abilities/cli.js",
     "exo-skeleton": "src/abilities/cli.js",
     "agent-abilities": "src/abilities/cli.js",
-    "abilities": "src/abilities/cli.js",
-    "reflex": "src/cli.js"
+    "abilities": "src/abilities/cli.js"
   },
   "engines": {
     "node": ">=20"
