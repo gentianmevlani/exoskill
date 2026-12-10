@@ -12,6 +12,11 @@ import { verificationFailed, verificationReport } from './cli-report.js';
 import * as code from './code.js';
 
 const [cmd, ...rest] = process.argv.slice(2);
+// Older command names still work; nudge toward the one name the docs use (stderr, so piped output is untouched).
+const invokedAs = path.basename(process.argv[1] || '');
+if (['abilities', 'agent-abilities', 'exo-skeleton'].includes(invokedAs)) {
+  process.stderr.write(`note: \`${invokedAs}\` is a deprecated alias and will be removed; use \`exoskill\` instead.\n`);
+}
 const banner = [
   '     ┌┬──┐ ─┬┐ ┌ ┌┬──┐ ┌┬──┐ ┌┐ ┌─ ┌┐ ┌┐    ┌┐',
   '     ├┼─   ┌┴┼┬┘ ├┤  │ └┴─┬┐ ├┼─┴┐ ├┤ ├┤    ├┤',

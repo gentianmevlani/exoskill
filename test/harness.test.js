@@ -13,7 +13,8 @@ test('npm installs and the checkout lock use the exact version required by the h
   const pins = JSON.parse(fs.readFileSync(new URL('../harnesses/tools.lock.json', import.meta.url), 'utf8'));
   const manifest = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
   const locked = JSON.parse(fs.readFileSync(new URL('../package-lock.json', import.meta.url), 'utf8')).packages['node_modules/@ast-grep/napi'];
-  assert.equal(manifest.dependencies['@ast-grep/napi'], pins['@ast-grep/napi'].version);
+  assert.equal(manifest.peerDependencies['@ast-grep/napi'], pins['@ast-grep/napi'].version);
+  assert.equal(manifest.devDependencies['@ast-grep/napi'], pins['@ast-grep/napi'].version);
   assert.equal(pins['@ast-grep/napi'].version, locked.version);
   assert.equal(pins['@ast-grep/napi'].integrity, locked.integrity);
 });

@@ -82,7 +82,10 @@ export function addPack(root, id = 'code-reliability', host = 'cli') {
 function toolIdentity(pack) {
   // Only this reviewed tool is supported. A manifest cannot choose arbitrary code.
   if (pack.tool.name !== '@ast-grep/napi') throw new Error('Unsupported tool');
-  const metaFile = require.resolve('@ast-grep/napi/package.json');
+  let metaFile;
+  try { metaFile = require.resolve('@ast-grep/napi/package.json'); } catch {
+    throw new Error(`This harness needs @ast-grep/napi ${pack.tool.version} installed next to exoskill: npm i -g exoskill @ast-grep/napi@${pack.tool.version}`);
+  }
   const meta = json(metaFile);
   // npm omits package-lock.json from published packages. Ship the reviewed tool
   // pin separately so the same validation runs from a checkout or an npm tarball.

@@ -1,4 +1,11 @@
-import { chromium } from 'playwright-core';
+import { resolveOptional, missingMessage } from '../optional-deps.js';
+
+// playwright-core is an optional peer (~14 MB); load it only when an audit runs.
+function chromium() {
+  const found = resolveOptional('playwright-core');
+  if (!found) throw new Error(missingMessage('playwright-core', 'The frontend audit'));
+  return found.require('playwright-core').chromium;
+}
 
 const defaults = [360, 768, 1280];
 const chromeOptions = process.env.EXOSKILL_CHROME_PATH
@@ -29,7 +36,7 @@ export async function auditFrontend({ url, widths = defaults }) {
       widths.some((n) => !Number.isInteger(n) || n < 240 || n > 1920)) {
     throw new Error('widths must contain 1 to 4 integer CSS widths between 240 and 1920');
   }
-  const browser = await chromium.launch({ ...chromeOptions, chromiumSandbox: true, timeout: 10_000 });
+  const browser = await chromium().launch({ ...chromeOptions, chromiumSandbox: true, timeout: 10_000 });
   try {
     const viewports = [];
     for (const width of new Set(widths)) {

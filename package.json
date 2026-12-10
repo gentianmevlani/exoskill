@@ -16,9 +16,7 @@
   "license": "Apache-2.0",
   "type": "module",
   "dependencies": {
-    "@ast-grep/napi": "0.33.0",
     "fast-xml-parser": "^5.12.1",
-    "playwright-core": "1.65.1",
     "smol-toml": "^1.9.1",
     "yaml": "^2.6.1"
   },
@@ -81,5 +79,21 @@
   "homepage": "https://github.com/Ship-gate/exoskill#readme",
   "bugs": {
     "url": "https://github.com/Ship-gate/exoskill/issues"
+  },
+  "peerDependencies": {
+    "@ast-grep/napi": "0.33.0",
+    "playwright-core": "1.65.1"
+  },
+  "peerDependenciesMeta": {
+    "@ast-grep/napi": {
+      "optional": true
+    },
+    "playwright-core": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@ast-grep/napi": "0.33.0",
+    "playwright-core": "1.65.1"
   }
 }
