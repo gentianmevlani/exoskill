@@ -1,6 +1,10 @@
 # ExoSkill
 
+[![npm](https://img.shields.io/npm/v/exoskill.svg)](https://www.npmjs.com/package/exoskill) [![downloads](https://img.shields.io/npm/dw/exoskill.svg)](https://www.npmjs.com/package/exoskill) [![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](./LICENSE)
+
 ExoSkill adds reusable code and its behavior tests to your project. Preview the source, install it under a name you choose, and rerun its checks as your application changes. The same catalog also includes tools for Claude Code and Codex.
+
+![exoskill add installs a rate limiter into src/api.rate-limit.js with its behavior contract; exoskill verify reports PASS with 4/4 behaviors.](docs/assets/add-verify.gif)
 
 ## Get started
 
