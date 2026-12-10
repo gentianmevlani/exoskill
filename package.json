@@ -1,6 +1,6 @@
 {
   "name": "exoskill",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "description": "Find agent tools, preview code abilities, and verify their behavior in your project.",
   "directories": {
     "test": "test"
@@ -58,7 +58,8 @@
     "bench/paired-discovery/README.md",
     "bench/recipe-authoring/README.md",
     "bench/source-analysis/README.md",
-    "LICENSE"
+    "LICENSE",
+    "CHANGELOG.md"
   ],
   "publishConfig": {
     "registry": "https://registry.npmjs.org/",
